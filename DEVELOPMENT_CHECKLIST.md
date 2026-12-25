@@ -20,7 +20,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Implemented a per-chat, copy-only migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; original metadata remains intact and the copied store is persisted. Automated regression coverage still pending.
 - [x] Restored compatibility with both `{{summaryception}}` and `{{mnemos}}` memory markers. Automated regression coverage still pending.
 - [x] Removed the full Connection Profile response log to prevent chat/provider response contents from being written to the console.
-- [ ] Add automated regression tests for migration, macro compatibility, and connection logging before considering upgrade safety complete.
+- [ ] Add automated regression tests for settings/chat namespace migration, collision handling, malformed legacy data, macro recognition/stripping, and connection-log privacy before considering upgrade safety complete.
+- [ ] Establish a minimal Node.js built-in test runner without adding runtime dependencies; keep test-only tooling out of the SillyTavern runtime path.
 
 ## Phase 1 — Baseline and identity
 
