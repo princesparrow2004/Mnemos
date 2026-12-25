@@ -17,10 +17,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed change — raise catch-up per-request input ceiling to 100,000 tokens
 
-- [ ] Raise the estimated per-request input ceiling from 30,000 to 100,000 tokens. The estimate includes the Regex-transformed passage, all saved summary context, and Mnemos's system/user prompts.
-- [ ] Preserve adaptive batch sizing and message-boundary splitting; refuse a single-message segment only when its complete estimated request still exceeds 100,000 tokens, without advancing `summarizedUpTo` or ghosting it.
-- [ ] Preserve provider retry/quota handling. The per-request ceiling is independent of Google's input-tokens-per-minute quota and must not be described as a provider quota.
-- [ ] Add regression coverage for the 100,000-token threshold and values immediately above it; run all tests and CI before merging.
+- [x] Raised the estimated per-request input ceiling from 30,000 to 100,000 tokens. The estimate includes the Regex-transformed passage, all saved summary context, and Mnemos's system/user prompts.
+- [x] Preserved adaptive batch sizing and message-boundary splitting; refuse a single-message segment only when its complete estimated request still exceeds 100,000 tokens, without advancing `summarizedUpTo` or ghosting it.
+- [x] Preserved provider retry/quota handling. The per-request ceiling is independent of Google's input-tokens-per-minute quota and must not be described as a provider quota.
+- [x] Added regression coverage for the 100,000-token threshold and values immediately above it. CI is running; merge remains gated on a passing result.
 - [ ] Validate on a copied large SillyTavern chat with Gemini 3.5 Flash Lite; automated estimates do not replace actual provider-token and quota validation.
 
 ## Agreed investigation — oversized first catch-up passage and Regex expansion
