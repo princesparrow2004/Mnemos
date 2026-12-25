@@ -147,3 +147,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [x] Confirmed Connection Profile provider failures can be wrapped in \`Error.cause\`; classifying only the outer error message incorrectly marked nested Google \`429\` / \`Quota exceeded\` / \`RESOURCE_EXHAUSTED\` as non-retryable.
 - [x] Updated classification and Retry-After extraction to inspect a bounded, cycle-safe cause chain; Google \`Please retry in N.Ns\` is parsed as milliseconds and passed to the existing retry scheduler.
 - [ ] Validate actual SillyTavern 1.20.1 + Gemini 3.5 Flash Lite retry behavior on-device.
+
+
+## Medium priority — catch-up dialog clipped on mobile
+
+- [ ] **Catch-up choice dialog can extend beyond the visible Android viewport.** Screenshot from 2026-12-25 shows the first choice partially clipped above the screen. The overlay vertically centers an unconstrained modal with fixed 20px padding but no viewport-relative maximum height or internal scrolling. Fix using dynamic viewport-aware bounds, safe-area padding, and a scrollable modal; retain desktop centering and test narrow/tall and short viewport cases. This is a presentation issue; do not alter catch-up selection, batch planning, or chat metadata.

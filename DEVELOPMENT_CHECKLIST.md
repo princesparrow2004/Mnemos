@@ -326,3 +326,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Preserved strict sequential catch-up, metadata-only future-turn discovery, completed-batch persistence ordering, failed-batch isolation, the 30,000-token input ceiling, and conservative source-range remapping safeguards.
 - Replaced raw-history-specific tests with regression checks for the two-section prompt and summary-only context; retained coverage for completed-range persistence/remapping.
 - GitHub Actions PR run #246 passed: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`; `node --test tests/*.test.mjs` passed 54/54 (0 failures). PR #13 merged into `dev` as `5b9757338137e9e646c201be201f04455e7e4148`. Main-targeted PR #14 CI run #249 passed all three runtime syntax checks and 54/54 Node tests; PR #14 merged into `main` as `3f26556e6d9f9d10a1bfbb952430ab1979b93d9b`. `dev` was fast-forwarded to the same merge commit.
+
+
+## Agreed fix — catch-up dialog clipped on mobile screens (2026-12-25)
+
+- [ ] Make the catch-up choice dialog fit within the visible mobile viewport, including device safe areas and browser dynamic viewport sizing.
+- [ ] Keep all choices reachable by allowing the dialog itself to scroll when its content exceeds the available height; preserve centered desktop presentation.
+- [ ] Add regression tests for viewport bounds, internal scrolling, and safe-area padding; run the full CI suite before merging.
+- [ ] Verify on the user's Android/SillyTavern screen that the first, middle, and final choices are visible/reachable without changing summarization behavior or chat data.
