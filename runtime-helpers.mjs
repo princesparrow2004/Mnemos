@@ -234,3 +234,10 @@ export function planCatchupBatches({ turns, summarizedUpTo = -1, keepTurns = 0, 
         lastEligibleIndex: eligible.at(-1)?.index ?? null,
     };
 }
+
+
+/** Conservative character-based input estimate; used as a safety ceiling, not billing. */
+export function estimateInputTokens(text, charsPerToken = 3) {
+    const ratio = Math.max(1, Number(charsPerToken) || 3);
+    return Math.ceil(String(text ?? '').length / ratio);
+}
