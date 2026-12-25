@@ -1,14 +1,20 @@
 # Mnemos — Possible Issues & Investigation Backlog
 
-This file is separate from `DEVELOPMENT_CHECKLIST.md`. The main checklist tracks planned work and release requirements; this file tracks suspected problems, compatibility risks, and questions that need investigation.
+This file contains **only open, actionable issues, suspected problems, and questions that still need investigation**. It is not a history of completed work.
 
-**Important:** Entries here are not automatically confirmed bugs. Verify each against the current code and reproduce it before changing behavior. Add evidence, affected versions, severity, and regression tests as findings are confirmed.
+## Mandatory issue-list maintenance rule
+
+- **Remove an entry completely once the issue is confirmed fixed and its relevant regression test or verification has passed. Do not leave it in this file with a checked box, a “resolved” label, or in a resolved/archive section.**
+- Never treat a checked item in this file as an open issue or as permission to redo the work. Keeping fixed items here can cause duplicate or conflicting changes.
+- If a previously fixed problem appears again, add it as a **new open entry** with fresh evidence, reproduction steps, affected version, and a reference to the earlier fix if useful. Do not restore an old checked entry.
+- Keep historical implementation notes and completed work in commit history, the development checklist work log, or release notes—not in this open-issues backlog.
+- Before adding or changing an entry, scan the current code and tests. Remove stale, disproven, duplicate, and already-fixed entries.
+- Entries that are still open must remain unchecked. Do not use checkboxes to mark “confirmed” status; describe evidence and status in the entry instead.
+
+Entries are not automatically confirmed bugs. Verify each against the current code and reproduce it before changing behavior. Add evidence, affected versions, severity, and regression tests as findings are confirmed.
 
 ## High priority — data and upgrade compatibility
 
-- [x] **Legacy settings namespace migration implemented; verification pending.** `getSettings()` copies `extensionSettings.summaryception` to `extensionSettings.mnemos` only when the Mnemos key is absent, retains the original key, then schedules settings persistence. Automated tests must cover legacy-only, fresh, malformed, and both-key cases.
-- [x] **Legacy chat metadata migration implemented; verification pending.** `getChatStore()` copies `chatMetadata.summaryception` to `chatMetadata.mnemos` only when the Mnemos key is absent, retains the original namespace, and schedules metadata persistence. Automated tests must cover legacy-only, malformed, and both-key cases; live validation must confirm layers, archive, lineage, and ghost markers remain usable.
-- [x] **Legacy memory macro compatibility implemented and unit-tested.** Both `{{mnemos}}` and `{{summaryception}}` are recognized and stripped, including case/whitespace variants and multiple markers. The previous escaped-brace regex did not match literal markers; the tested helper now uses unambiguous brace character classes.
 - [ ] **Ghosted-message recovery during upgrade.** Verify that messages hidden by the original extension remain correctly tracked and can be unhidden/repaired after the metadata namespace changes. This must be tested on a copied chat before any migration is released.
 
 ## High priority — update ownership and attribution
@@ -40,21 +46,14 @@ This file is separate from `DEVELOPMENT_CHECKLIST.md`. The main checklist tracks
 - [ ] **Large-chat performance.** Profile scanning, token counting, lineage repair, and UI rendering on large chats; check for blocking work or excessive repeated scans.
 - [ ] **Accessibility and feedback.** Check keyboard focus, labels, disabled/loading states, and actionable error messages.
 
-## Findings log
-
-| Date | Item | Evidence / reproduction | Status |
-|---|---|---|---|
-| 2026-12-25 | Settings and chat metadata namespaces changed from `summaryception` to `mnemos` | Current `index.js` reads `MODULE_NAME = 'mnemos'` for both `extensionSettings` and `chatMetadata`; the pre-rebrand version used `summaryception`. Upgrade migration not yet verified. | Needs investigation |
-| 2026-12-25 | Macro name changed | Current code recognizes `{{mnemos}}`; pre-rebrand code recognized `{{summaryception}}`. Backward compatibility not yet verified. | Needs investigation |
-
 ## Triage rules
 
+- Keep this file limited to unresolved, actionable issues; remove fixed entries completely after verification.
 - Reproduce before labelling an item a confirmed bug.
-- Record exact SillyTavern version, browser/device, chat size, and steps when relevant.
-- Link confirmed findings to a regression test and the corresponding phase in `DEVELOPMENT_CHECKLIST.md`.
-- Move completed items to a dated resolved section rather than silently deleting their history.
-- Scan both this file and `DEVELOPMENT_CHECKLIST.md` before new work; the main checklist remains the project roadmap.
-
+- Record exact SillyTavern version, browser/device, and steps when relevant.
+- Link open findings to the corresponding item in `DEVELOPMENT_CHECKLIST.md` and planned regression coverage.
+- If a previously fixed problem recurs, create a fresh unchecked entry with new evidence; do not restore a completed entry.
+- Scan this file and `DEVELOPMENT_CHECKLIST.md` before new work; the main checklist remains the project roadmap.
 
 ## Full static audit — 2026-12-25
 
@@ -62,11 +61,6 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ### Confirmed from source — high priority
 
-- [x] **Legacy settings migration implemented; verification pending.** `getSettings()` now copies `extensionSettings.summaryception` to `extensionSettings.mnemos` only when the Mnemos key is absent, keeps the original key, fills missing defaults, and schedules ST settings persistence. Add automated tests for fresh installs, legacy-only installs, and both keys already present.
-- [x] **Legacy chat metadata migration implemented; verification pending.** `getChatStore()` copies `chatMetadata.summaryception` to `chatMetadata.mnemos` only when the Mnemos key is absent, preserves the old namespace, and saves metadata. Add tests for legacy-only chats, existing Mnemos stores, malformed metadata, and reload persistence.
-- [x] **Legacy macro compatibility restored.** Both `{{mnemos}}` and `{{summaryception}}` are recognized by the memory marker matcher; verify replacement/stripping behavior in live prompt construction and add regression tests.
-- [x] **Unexpected Connection Profile response preview leak fixed and regression-tested.** Removed the JSON preview from both console output and thrown errors. The error now reports only that an unexpected object response was returned. Node regression tests pass.
-- [ ] **The extension has no visible automated test suite in the audited root files.** The repository root shown in the available file inventory contains the runtime files, manifest, and license; no test files or test runner configuration were present in that inventory. Establish automated tests for pure logic and migration before expanding functionality.
 
 ### Confirmed from source — medium priority
 
@@ -105,24 +99,3 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [ ] Install Mnemos in a supported SillyTavern build and test fresh install, upgrade, reload, and uninstall/reinstall.
 - [ ] Test with both original SummaryCeption and Mnemos present, if coexistence is intended.
 - [ ] Validate all findings against real chats using disposable copies before any data migration or ghosting changes.
-
-
-
-### Implemented during first remediation pass — 2026-12-25
-
-- [x] Copy-only settings migration added.
-- [x] Copy-only per-chat metadata migration added.
-- [x] Legacy memory marker support restored.
-- [x] Full Connection Profile response logging removed.
-- [ ] Automated regression tests for all four changes.
-- [ ] Live SillyTavern upgrade/reload validation using disposable chat copies.
-
-
-### Additional confirmed finding — 2026-12-25
-
-- [ ] **Connection Profile unexpected-response branch leaks response content.** `connectionutil.js` serializes an unexpected response object and includes a preview in both `console.warn` and `ConnectionError` text. This remained after the earlier raw-response log removal. Fix and add a regression test that asserts response content is absent from logs and error messages.
-
-### Resolved by regression suite — 2026-12-25
-
-- [x] Added dependency-free Node.js tests for copy-only migration semantics, source preservation, existing-Mnemos precedence, malformed legacy values, chat metadata preservation, marker recognition/stripping, runtime call-site wiring, and Connection Profile diagnostic privacy. GitHub Actions run 51742132170 passed (8 tests).
-- [x] Removed unexpected Connection Profile response previews from both console warnings and thrown error messages. No raw response serialization remains in that error branch.
