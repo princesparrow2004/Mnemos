@@ -1,3 +1,5 @@
+import { buildOpenAIEndpoint, classifyConnectionError, redactCredentials } from './runtime-helpers.mjs';
+
 /**
  * Mnemos Connection Utility
  *
@@ -338,19 +340,17 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
     } catch (error) {
         if (error instanceof ConnectionError) throw error;
 
-        const msg = error?.message || String(error);
-        const status = error?.status || error?.response?.status;
+        const classification = classifyConnectionError(error);
+        const status = classification.status;
 
-        if (status === 401 || msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+        if (classification.kind === 'auth') {
             throw new ConnectionError(
-                `Connection Profile auth failed (401). This is likely the API key switching bug ` +
-                `(ST Issue #5348). Update SillyTavern to staging (March 30, 2026+) to fix this. ` +
-                `Original error: ${msg}`,
+                `Connection Profile authentication failed (${status}). Check the selected profile credentials and SillyTavern version.`,
                 { retryable: false, status: 401 }
             );
         }
 
-        if (msg.includes('not found') || msg.includes('profile')) {
+        if (classification.kind === 'not_found') {
             throw new ConnectionError(
                 `Connection Profile "${profileId}" not found. It may have been deleted. ` +
                 `Please re-select a profile in Mnemos settings.`,
@@ -359,8 +359,8 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         }
 
         throw new ConnectionError(
-            `Connection Profile request failed: ${msg}`,
-            { retryable: true, status: status }
+            `Connection Profile request failed${status ? ` (${status})` : ''}. Check the connection profile and server logs.`,
+            { retryable: classification.retryable, status: status }
         );
     }
 }
@@ -414,10 +414,10 @@ async function sendViaOllama(url, model, systemPrompt, userPrompt, signal = null
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => 'Unknown error');
+        await response.text().catch(() => '');
         throw new ConnectionError(
-            `Ollama request failed (${response.status}): ${errorText}`,
-                                  { retryable: response.status >= 500, status: response.status }
+            `Ollama request failed (${response.status}). Check the Ollama server logs.`,
+                                  { retryable: classifyConnectionError({ status: response.status }).retryable, status: response.status }
         );
     }
 
@@ -497,17 +497,10 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
         );
     }
 
-    const baseUrl = url.replace(/\/+$/, '');
-
-    // Build the endpoint URL
-    let endpoint = baseUrl;
-    if (!endpoint.endsWith('/chat/completions')) {
-        if (endpoint.endsWith('/v1')) {
-            endpoint += '/chat/completions';
-        } else if (!endpoint.includes('/chat/completions')) {
-            endpoint += '/v1/chat/completions';
-        }
-    }
+    let endpoint;
+    try { endpoint = buildOpenAIEndpoint(url); }
+    catch (error) { throw new ConnectionError(error.message, { retryable: false }); }
+    const baseUrl = redactCredentials(url, [apiKey]);
 
 
     const headers = {
@@ -551,14 +544,14 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
     } catch (error) {
         if (error?.name === 'AbortError') throw error;
         throw new ConnectionError(
-            `Failed to connect to ${baseUrl}. ` +
-            `Set enableCorsProxy: true in config.yaml, unless the endpoint allows browser requests (CORS). ${error.message}`,
+            `Failed to connect to ${baseUrl}. Check the endpoint and CORS proxy configuration.`,
             { retryable: !error.proxyDisabled }
         );
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => 'Unknown error');
+        const errorText = await response.text().catch(() => '');
+        const classification = classifyConnectionError({ status: response.status });
         if (response.status === 401) {
             throw new ConnectionError(
                 'OpenAI Compatible endpoint returned 401 Unauthorized. Check your API key.',
@@ -567,13 +560,13 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
         }
         if (response.status === 403) {
             throw new ConnectionError(
-                `OpenAI Compatible endpoint returned 403 Forbidden: ${errorText}`,
+                'OpenAI Compatible endpoint returned 403 Forbidden. Check endpoint permissions.',
                 { retryable: false, status: 403 }
             );
         }
         throw new ConnectionError(
-            `OpenAI Compatible request failed (${response.status}): ${errorText}`,
-                                  { retryable: response.status >= 500 || response.status === 429, status: response.status }
+            `OpenAI Compatible request failed (${response.status}). Check the endpoint configuration and provider status.`,
+                                  { retryable: classification.retryable, status: response.status }
         );
     }
 
