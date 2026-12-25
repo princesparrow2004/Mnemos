@@ -391,3 +391,12 @@ test('catch-up runtime plans and loop both use pointer-aware eligible-turn count
     assert.match(source, /if \(currentPlan\.overflow <= 0\)/);
     assert.match(source, /return BATCH_EMPTY_SKIP;/);
 });
+
+
+test('inconsistent coverage without saved summaries stops without ghosting messages', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /store\.summarizedUpTo >= 0 && countSnippets\(store\.layers\) === 0/);
+    assert.match(source, /return BATCH_NO_ELIGIBLE;/);
+    assert.match(source, /Catch-up stopped safely:[^']*no saved summary snippets exist/);
+    assert.match(source, /Mnemos metadata marks messages through index/);
+});
