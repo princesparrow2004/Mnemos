@@ -1,5 +1,5 @@
 /**
- * Summaryception Connection Utility
+ * Mnemos Connection Utility
  *
  * Routes summarization requests through one of four backends:
  *   - default:  SillyTavern's generateRaw() (active connection)
@@ -17,7 +17,7 @@
  * AGPL-3.0
  */
 
-const MODULE_NAME = '[Summaryception][Connection]';
+const MODULE_NAME = '[Mnemos][Connection]';
 
 // ═══════════════════════════════════════════════════════════════════════
 //  LLM_DEFAULTS — Centralised connection-side constants.
@@ -226,7 +226,7 @@ async function sendViaDefault(systemPrompt, userPrompt, responseLength) {
         // Legacy ST: positional args — generateRaw(prompt, systemPrompt)
         // Note: legacy signature does not support responseLength override
         console.warn(
-            '[Summaryception] Detected legacy generateRaw (positional args). ' +
+            '[Mnemos] Detected legacy generateRaw (positional args). ' +
             'Consider updating SillyTavern to July 2025+ for full feature support.'
         );
         result = await generateRaw(userPrompt, systemPrompt);
@@ -257,7 +257,7 @@ async function sendViaDefault(systemPrompt, userPrompt, responseLength) {
 async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLength = 0, signal = null) {
     if (!profileId) {
         throw new ConnectionError(
-            'No Connection Profile selected. Please select one in Summaryception settings.',
+            'No Connection Profile selected. Please select one in Mnemos settings.',
             { retryable: false }
         );
     }
@@ -321,7 +321,7 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
             throw new ConnectionError(
                 `Connection Profile returned unexpected type: ${typeof raw}. ` +
                 `Preview: ${str.substring(0, 200)}. ` +
-                `Please report this on the Summaryception GitHub.`,
+                `Please report this on the Mnemos GitHub.`,
                 { retryable: false }
             );
         } else {
@@ -358,7 +358,7 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         if (msg.includes('not found') || msg.includes('profile')) {
             throw new ConnectionError(
                 `Connection Profile "${profileId}" not found. It may have been deleted. ` +
-                `Please re-select a profile in Summaryception settings.`,
+                `Please re-select a profile in Mnemos settings.`,
                 { retryable: false, status: 404 }
             );
         }
@@ -379,13 +379,13 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
 async function sendViaOllama(url, model, systemPrompt, userPrompt, signal = null) {
     if (!url) {
         throw new ConnectionError(
-            'Ollama URL is not configured. Please set it in Summaryception settings.',
+            'Ollama URL is not configured. Please set it in Mnemos settings.',
             { retryable: false }
         );
     }
     if (!model) {
         throw new ConnectionError(
-            'Ollama model is not selected. Please select one in Summaryception settings.',
+            'Ollama model is not selected. Please select one in Mnemos settings.',
             { retryable: false }
         );
     }
@@ -491,13 +491,13 @@ export async function fetchOllamaModels(url) {
 async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTokens, signal = null, onActivity = null) {
     if (!url) {
         throw new ConnectionError(
-            'OpenAI Compatible URL is not configured. Please set it in Summaryception settings.',
+            'OpenAI Compatible URL is not configured. Please set it in Mnemos settings.',
             { retryable: false }
         );
     }
     if (!model) {
         throw new ConnectionError(
-            'OpenAI Compatible model name is not set. Please enter one in Summaryception settings.',
+            'OpenAI Compatible model name is not set. Please enter one in Mnemos settings.',
             { retryable: false }
         );
     }
