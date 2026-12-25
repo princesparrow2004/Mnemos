@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { classifyConnectionError, redactCredentials, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { assembleSummaryBlock as formatSummaryBlock, classifyConnectionError, createAsyncWorkGuard, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -1764,14 +1764,16 @@ async function onMessageEdited() {
 }
 
 /** Re-summarize active leaf snippets (any layer) flagged stale, in place. */
-async function resummarizeStaleSnippets() {
+async function resummarizeStaleSnippets(token = asyncWorkGuard.capture()) {
     const s = getSettings();
-    if (!s.enabled || s.pauseSummarization || isSummarizing) return 0;
+    if (!s.enabled || s.pauseSummarization || isSummarizing || !asyncWorkGuard.isCurrent(token)) return 0;
     const store = getChatStore();
     const { chat } = SillyTavern.getContext();
     let done = 0;
     for (const sn of activeStaleLeaves(store)) {
-        const ok = await resummarizeSnippet(sn, chat, store);
+        if (!asyncWorkGuard.isCurrent(token)) return done;
+        const ok = await resummarizeSnippet(sn, chat, store, token);
+        if (!asyncWorkGuard.isCurrent(token)) return done;
         if (!ok) break;
         done++;
     }
@@ -1834,7 +1836,7 @@ function countEditedToRebuild(store, sn) {
 }
 
 /** Regenerate one snippet's text from its turn range. Returns true on success. */
-async function resummarizeSnippet(sn, chat, store) {
+async function resummarizeSnippet(sn, chat, store, workToken = asyncWorkGuard.capture()) {
     const [rangeStart, rangeEnd] = sn.turnRange;
     const storyTxt = buildPassageFromRange(chat, rangeStart, rangeEnd);
     if (!storyTxt.trim()) {
@@ -1849,6 +1851,7 @@ async function resummarizeSnippet(sn, chat, store) {
     isSummarizing = true;
     try {
         const text = await callSummarizer(storyTxt, contextStr);
+        if (!asyncWorkGuard.isCurrent(workToken)) return false;
         if (!text) return false;
         sn.text = text;
         sn.timestamp = Date.now();
@@ -2169,6 +2172,8 @@ function currentChatId() {
     try { return SillyTavern.getContext().getCurrentChatId?.() ?? null; } catch { return null; }
 }
 
+const asyncWorkGuard = createAsyncWorkGuard({ getChatId: currentChatId, isEnabled: () => !!getSettings().enabled });
+
 function triggerMode() {
     const m = getSettings().triggerMode;
     return TRIGGER_MODES.includes(m) ? m : TRIGGER.TURNS;
@@ -2321,8 +2326,9 @@ async function recordPromptMeasure(count) {
     const chatLen = chat.length;
     const nonSystem = chat.filter(inPrompt).length;
     // SillyTavern records how many chat messages fit right after this event.
+    const measureToken = asyncWorkGuard.capture();
     setTimeout(() => {
-        if (!promptMeasure || promptMeasure.chatLen !== chatLen) return;
+        if (!asyncWorkGuard.isCurrent(measureToken) || !promptMeasure || promptMeasure.chatLen !== chatLen) return;
         const id = Number(SillyTavern.getContext().chatMetadata?.lastInContextMessageId);
         if (Number.isFinite(id)) promptMeasure.dropped = Math.max(0, nonSystem - (chatLen - id));
     }, 0);
@@ -2512,9 +2518,13 @@ async function pacingStatus() {
 }
 
 function updateContextReadout() {
+    const token = asyncWorkGuard.capture();
     pacingStatus().then(t => {
+        if (!asyncWorkGuard.isCurrent(token)) return;
         $('#sc_context_readout').text(t).toggle(!!t);
-    }).catch(() => {});
+    }).catch(err => {
+        if (asyncWorkGuard.isCurrent(token)) log('Pacing readout failed:', err?.message || err);
+    });
 }
 
 function refreshPacingModeUI() {
@@ -3117,16 +3127,9 @@ async function maybePromoteLayer(layerIndex) {
 function assembleSummaryBlock() {
     const s = getSettings();
     const store = getChatStore();
-
     if (!store.layers || store.layers.every(l => !l || l.length === 0)) return '';
-
-    // Deepest (oldest) first, as before; ordered by coverage so snippets put
-    // back by un-merging still read chronologically.
-    const snippets = orderedActiveSnippets(store).map(sn => sn.text);
-
-    if (snippets.length === 0) return '';
-
-    return s.injectionTemplate.replace('{{summary}}', snippets.map((text, i) => `  ${i + 1}. ${text}`).join('\n'));
+    // Keep ordering deterministic; appending a leaf keeps the prior serialized prefix intact.
+    return formatSummaryBlock(orderedActiveSnippets(store), s.injectionTemplate);
 }
 
 // ─── Injection via setExtensionPrompt ────────────────────────────────
@@ -3148,16 +3151,9 @@ const INJECTION_ROLES = Object.freeze({
 /** Resolve the user's placement settings into setExtensionPrompt arguments. */
 function getInjectionPlacement() {
     const s = getSettings();
-    const position = INJECTION_POSITIONS[s.injectionPosition] ?? INJECTION_POSITIONS[defaultSettings.injectionPosition];
-    const rawDepth = parseInt(s.injectionDepth, 10);
-    const depth = s.injectionPosition === 'chat_top'
-        ? TUNING.injectionTopDepth
-        : Number.isFinite(rawDepth)
-            ? Math.min(Math.max(rawDepth, 0), TUNING.injectionDepthMax)
-            : defaultSettings.injectionDepth;
-    const role = INJECTION_ROLES[s.injectionRole] ?? INJECTION_ROLES[defaultSettings.injectionRole];
-    const scan = !!s.injectionScan;
-    return { position, depth, role, scan };
+    return resolveInjectionPlacement(s, INJECTION_POSITIONS, INJECTION_ROLES, defaultSettings, {
+        topDepth: TUNING.injectionTopDepth, maxDepth: TUNING.injectionDepthMax,
+    });
 }
 
 let _lastInjected = '';
@@ -3228,15 +3224,8 @@ function promptIndices(promptChat, chat) {
 
 /** Fill {{mnemos}} in the first prompt message holding it; drop it from any others. */
 function fillMemoryMacro(promptChat, block) {
-    let placed = false;
-    for (let i = 0; i < promptChat.length; i++) {
-        const m = promptChat[i];
-        if (!hasMemoryMacro(m)) continue;
-        const text = placed ? stripMemoryMacro(m.mes) : m.mes.replace(MEMORY_MACRO_RE, () => block.trim()).replace(MEMORY_MACRO_RE_ALL, '');
-        placed = true;
-        if (text.trim()) promptChat[i] = { ...m, mes: text };
-        else { promptChat.splice(i, 1); i--; }   // the macro alone, and no memory yet
-    }
+    const replaced = replaceMemoryMacros(promptChat, block);
+    promptChat.splice(0, promptChat.length, ...replaced);
 }
 
 /**
@@ -3326,12 +3315,13 @@ let summarizeTimer = null;
  */
 function scheduleSummarization() {
     clearTimeout(summarizeTimer);
+    const workToken = asyncWorkGuard.capture();
     const delayMs = Math.max(TUNING.messageReceivedDelay, (Number(getSettings().summarizeDelaySeconds) || 0) * 1000);
     let idleSince = null;
 
     const tick = async () => {
         summarizeTimer = null;
-        if (!getSettings().enabled) return;
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
         if (isGenerationBusy()) {
             idleSince = null;
             summarizeTimer = setTimeout(tick, TUNING.generationIdlePoll);
@@ -3343,12 +3333,19 @@ function scheduleSummarization() {
             summarizeTimer = setTimeout(tick, settleLeft);
             return;
         }
-        await onChatMutated();   // catch any deletion we missed before summarizing
-        await maybeSummarizeTurns();
-        await resummarizeStaleSnippets();   // any left over from an earlier deletion
-        snapshotChat();
-        updateInjection();
-        updateUI();
+        try {
+            await onChatMutated();   // catch any deletion we missed before summarizing
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
+            await maybeSummarizeTurns();
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
+            await resummarizeStaleSnippets(workToken);
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
+            snapshotChat();
+            updateInjection();
+            updateUI();
+        } catch (err) {
+            if (asyncWorkGuard.isCurrent(workToken)) console.error(LOG_PREFIX, 'Scheduled summarization failed:', err?.message || err);
+        }
     };
 
     if (delayMs > TUNING.messageReceivedDelay) log(`Summarization check in ${delayMs / 1000}s`);
@@ -3371,14 +3368,26 @@ function onMessageReceived(messageIndex) {
 
 function onChatChanged() {
     log('Chat changed.');
+    asyncWorkGuard.invalidate();
+    clearTimeout(summarizeTimer);
+    summarizeTimer = null;
+    clearTimeout(deletionTimer);
+    deletionTimer = null;
+    const workToken = asyncWorkGuard.capture();
     catchupDismissed = false;
     setTimeout(async () => {
-        await onChatMutated();   // same chat reloaded after an edit → remap; otherwise just snapshots
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
+        try {
+        await onChatMutated();
+        if (!asyncWorkGuard.isCurrent(workToken)) return;   // same chat reloaded after an edit → remap; otherwise just snapshots
         await repairIfBranched();
         await onMessageEdited();   // edits made while away (or before 6.4: baseline only)
         refreshPinButtons();
         updateInjection();
         updateUI();
+        } catch (err) {
+            if (asyncWorkGuard.isCurrent(workToken)) console.error(LOG_PREFIX, 'Chat-change repair failed:', err?.message || err);
+        }
     }, TUNING.chatChangedDelay);
 }
 
@@ -3850,8 +3859,17 @@ function escapeHtml(text) {
 function bindUIEvents() {
     $(document).on('change', '#sc_enabled', function () {
         getSettings().enabled = $(this).prop('checked');
+        asyncWorkGuard.invalidate();
+        if (!getSettings().enabled) {
+            clearTimeout(summarizeTimer);
+            summarizeTimer = null;
+            clearTimeout(deletionTimer);
+            deletionTimer = null;
+            abortSummarization();
+        }
         saveSettings();
         updateInjection();
+        updateContextReadout();
     });
 
     $(document).on('change', '#sc_quiet_notifications', function () {
