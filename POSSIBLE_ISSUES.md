@@ -8,7 +8,7 @@ This file is separate from `DEVELOPMENT_CHECKLIST.md`. The main checklist tracks
 
 - [x] **Legacy settings namespace migration implemented; verification pending.** `getSettings()` copies `extensionSettings.summaryception` to `extensionSettings.mnemos` only when the Mnemos key is absent, retains the original key, then schedules settings persistence. Automated tests must cover legacy-only, fresh, malformed, and both-key cases.
 - [x] **Legacy chat metadata migration implemented; verification pending.** `getChatStore()` copies `chatMetadata.summaryception` to `chatMetadata.mnemos` only when the Mnemos key is absent, retains the original namespace, and schedules metadata persistence. Automated tests must cover legacy-only, malformed, and both-key cases; live validation must confirm layers, archive, lineage, and ghost markers remain usable.
-- [x] **Legacy memory macro compatibility implemented; verification pending.** Both `{{mnemos}}` and `{{summaryception}}` are recognized and stripped from prompt text. Automated tests must verify case/whitespace variants, multiple markers, and no unrelated text changes.
+- [x] **Legacy memory macro compatibility implemented and unit-tested.** Both `{{mnemos}}` and `{{summaryception}}` are recognized and stripped, including case/whitespace variants and multiple markers. The previous escaped-brace regex did not match literal markers; the tested helper now uses unambiguous brace character classes.
 - [ ] **Ghosted-message recovery during upgrade.** Verify that messages hidden by the original extension remain correctly tracked and can be unhidden/repaired after the metadata namespace changes. This must be tested on a copied chat before any migration is released.
 
 ## High priority — update ownership and attribution
@@ -65,7 +65,7 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [x] **Legacy settings migration implemented; verification pending.** `getSettings()` now copies `extensionSettings.summaryception` to `extensionSettings.mnemos` only when the Mnemos key is absent, keeps the original key, fills missing defaults, and schedules ST settings persistence. Add automated tests for fresh installs, legacy-only installs, and both keys already present.
 - [x] **Legacy chat metadata migration implemented; verification pending.** `getChatStore()` copies `chatMetadata.summaryception` to `chatMetadata.mnemos` only when the Mnemos key is absent, preserves the old namespace, and saves metadata. Add tests for legacy-only chats, existing Mnemos stores, malformed metadata, and reload persistence.
 - [x] **Legacy macro compatibility restored.** Both `{{mnemos}}` and `{{summaryception}}` are recognized by the memory marker matcher; verify replacement/stripping behavior in live prompt construction and add regression tests.
-- [ ] **Unexpected Connection Profile response preview still exposes content.** Although the full raw-response log was removed, the unexpected-object branch still logs a JSON preview (up to 500 characters) and embeds another preview (up to 200 characters) in the thrown error. Remove both previews and test that provider response content never reaches logs/errors.
+- [x] **Unexpected Connection Profile response preview leak fixed and regression-tested.** Removed the JSON preview from both console output and thrown errors. The error now reports only that an unexpected object response was returned. Node regression tests pass.
 - [ ] **The extension has no visible automated test suite in the audited root files.** The repository root shown in the available file inventory contains the runtime files, manifest, and license; no test files or test runner configuration were present in that inventory. Establish automated tests for pure logic and migration before expanding functionality.
 
 ### Confirmed from source — medium priority
@@ -121,3 +121,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 ### Additional confirmed finding — 2026-12-25
 
 - [ ] **Connection Profile unexpected-response branch leaks response content.** `connectionutil.js` serializes an unexpected response object and includes a preview in both `console.warn` and `ConnectionError` text. This remained after the earlier raw-response log removal. Fix and add a regression test that asserts response content is absent from logs and error messages.
+
+### Resolved by regression suite — 2026-12-25
+
+- [x] Added dependency-free Node.js tests for copy-only migration semantics, source preservation, existing-Mnemos precedence, malformed legacy values, chat metadata preservation, marker recognition/stripping, runtime call-site wiring, and Connection Profile diagnostic privacy. GitHub Actions run 51742132170 passed (8 tests).
+- [x] Removed unexpected Connection Profile response previews from both console warnings and thrown error messages. No raw response serialization remains in that error branch.
