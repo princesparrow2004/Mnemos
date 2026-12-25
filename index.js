@@ -3391,12 +3391,23 @@ function onChatChanged() {
     log('Chat changed.');
     asyncWorkGuard.invalidate();
     if (isSummarizing || currentAbortController) abortSummarization();
+    measurePending = null;
+    promptMeasure = null;
+    promptGrowth = { chatId: null, recent: [] };
+    drainTarget = null;
+    deletionTally = null;
     clearTimeout(summarizeTimer);
     summarizeTimer = null;
     clearTimeout(deletionTimer);
     deletionTimer = null;
     const workToken = asyncWorkGuard.capture();
     catchupDismissed = false;
+    if (!getSettings().enabled) {
+        snapshotChat();
+        updateInjection();
+        updateUI();
+        return;
+    }
     setTimeout(async () => {
         if (!asyncWorkGuard.isCurrent(workToken)) return;
         try {
@@ -3889,7 +3900,9 @@ function bindUIEvents() {
             summarizeTimer = null;
             clearTimeout(deletionTimer);
             deletionTimer = null;
+            deletionTally = null;
             abortSummarization();
+            snapshotChat();
         }
         saveSettings();
         updateInjection();
