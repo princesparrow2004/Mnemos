@@ -606,6 +606,9 @@ test('Recent Raw History Window defaults to one and is configurable from zero to
     assert.match(settings, /id="sc_recent_raw_history_window" min="0" max="5"/);
     assert.match(settings, /Default 1 includes only the immediately preceding batch; 0 disables it/);
     assert.match(runtime, /while \(estimatedInputTokens > TUNING\.maxBatchInputTokens && historyWindow > 0\)/);
+    assert.match(runtime, /survivors\.length !== b - a \+ 1/);
+    assert.match(runtime, /end - start \+ 1 === survivors\.length/);
+    assert.match(runtime, /end < chatLength/);
 });
 
 test('three-section summarizer prompt separates older summaries, completed raw history, and current passage', async () => {
