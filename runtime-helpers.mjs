@@ -266,3 +266,23 @@ export function estimateInputTokens(text, charsPerToken = 3) {
     // a deliberately conservative ratio. This is a guard estimate, not billing.
     return Math.ceil(ascii / ratio + nonAscii);
 }
+
+
+/** Select the newest N committed batch ranges strictly before the active passage. */
+export function selectRecentBatchRanges(completedRanges, currentStartIdx, windowSize = 1) {
+    const limit = Math.max(0, Math.min(20, Math.floor(Number(windowSize) || 0)));
+    if (!limit || !Number.isInteger(currentStartIdx)) return [];
+    return (Array.isArray(completedRanges) ? completedRanges : [])
+        .filter(range => Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
+            && range[0] >= 0 && range[1] >= range[0] && range[1] < currentStartIdx)
+        .slice(-limit).map(range => [range[0], range[1]]);
+}
+
+/** True when a saved summary's known source span overlaps any raw-history range. */
+export function snippetOverlapsRanges(snippet, ranges) {
+    const span = Array.isArray(snippet?.span) ? snippet.span : snippet?.turnRange;
+    if (!Array.isArray(span) || !Number.isInteger(span[0]) || !Number.isInteger(span[1])) return false;
+    return (Array.isArray(ranges) ? ranges : []).some(range =>
+        Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
+        && span[0] <= range[1] && range[0] <= span[1]);
+}
