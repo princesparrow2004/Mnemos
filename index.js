@@ -1749,16 +1749,18 @@ async function checkLeafFingerprints() {
     return { changed, deeperChanged, keptEdited };
 }
 
-async function onMessageEdited() {
-    if (!getSettings().enabled) return;
+async function onMessageEdited(workToken = asyncWorkGuard.capture()) {
+    if (!getSettings().enabled || !asyncWorkGuard.isCurrent(workToken)) return;
     try {
         if (await unghostMacroMessages()) {
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
             try { await SillyTavern.getContext().saveChat?.(); } catch (e) { log('Could not save chat:', e); }
         }
         refreshPinButtons();
         updateInjection();
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
         const r = await checkLeafFingerprints();
-        if (!r || (!r.changed && !r.deeperChanged)) return;
+        if (!asyncWorkGuard.isCurrent(workToken) || !r || (!r.changed && !r.deeperChanged)) return;
         deletionTally = deletionTally || { removed: 0, deep: 0, deeperChanged: 0, edited: 0, keptEdited: 0 };
         deletionTally.edited = (deletionTally.edited || 0) + r.changed;
         deletionTally.keptEdited = (deletionTally.keptEdited || 0) + r.keptEdited;
@@ -2536,6 +2538,7 @@ async function pacingStatus() {
 }
 
 function updateContextReadout() {
+    if (!getSettings().enabled) { $('#sc_context_readout').text('').hide(); return; }
     const token = asyncWorkGuard.capture();
     pacingStatus().then(t => {
         if (!asyncWorkGuard.isCurrent(token)) return;
@@ -3387,6 +3390,7 @@ function onMessageReceived(messageIndex) {
 function onChatChanged() {
     log('Chat changed.');
     asyncWorkGuard.invalidate();
+    if (isSummarizing || currentAbortController) abortSummarization();
     clearTimeout(summarizeTimer);
     summarizeTimer = null;
     clearTimeout(deletionTimer);
@@ -3399,7 +3403,7 @@ function onChatChanged() {
         await onChatMutated();
         if (!asyncWorkGuard.isCurrent(workToken)) return;   // same chat reloaded after an edit → remap; otherwise just snapshots
         await repairIfBranched();
-        await onMessageEdited();   // edits made while away (or before 6.4: baseline only)
+        await onMessageEdited(workToken);   // edits made while away (or before 6.4: baseline only)
         refreshPinButtons();
         updateInjection();
         updateUI();
@@ -4864,7 +4868,7 @@ async function fetchProfilesFallback(selectElement, currentValue) {
             const token = asyncWorkGuard.capture();
             setTimeout(() => {
                 if (!asyncWorkGuard.isCurrent(token)) return;
-                onMessageEdited().catch(err => { if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Delayed edit check failed:', err?.message || err); });
+                onMessageEdited(token).catch(err => { if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Delayed edit check failed:', err?.message || err); });
             }, 0);
         });
     }
