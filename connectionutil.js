@@ -114,7 +114,7 @@ async function fetchWithProxyFallback(targetUrl, init = {}) {
         proxyProblem = 'the CORS proxy is disabled (enableCorsProxy: false in config.yaml)';
     } catch (proxyError) {
         if (proxyError?.name === 'AbortError') throw proxyError;
-        proxyProblem = proxyError.message;
+        proxyProblem = redactCredentials(proxyError.message);
     }
 
     console.warn(`${MODULE_NAME} CORS proxy unavailable (${proxyProblem}), trying a direct request.`);
@@ -124,7 +124,7 @@ async function fetchWithProxyFallback(targetUrl, init = {}) {
     } catch (directError) {
         if (directError?.name === 'AbortError') throw directError;
         throw new ProxyFallbackError(
-            `Proxy: ${proxyProblem}. Direct request: ${directError.message}`,
+            `Proxy: ${proxyProblem}. Direct request: ${redactCredentials(directError.message)}`,
             { proxyDisabled },
         );
     }
