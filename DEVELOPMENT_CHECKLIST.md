@@ -16,13 +16,14 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed feature — three-section summarizer context with bounded recent raw history
 
-- [ ] Add a configurable Recent Raw History Window under Summarization Pacing (default 1 completed preceding batch; 0 disables; bounded maximum 5).
-- [ ] Keep the outbound prompt explicitly divided into long-term saved summaries, recent raw history, and the current passage. Exclude every active summary whose source span overlaps the raw-history window so the same events are not represented twice.
-- [ ] Persist only successfully completed batch source ranges; expose raw messages only from those committed ranges and only after the previous batch's summary, coverage, and chat metadata are saved.
-- [ ] Keep batch discovery metadata-only and sequential; never inspect future batch text or make failed/incomplete batches eligible as history.
-- [ ] Count all three sections and prompts against the 30,000-token ceiling. When necessary, drop the oldest raw-history batch first while preserving the immediate predecessor, then reduce the active batch; refuse an oversized one-turn request.
-- [ ] Add regression tests for default/zero/multiple windows, exact immediate-predecessor selection, summary/raw overlap exclusion, completed-only persistence, future/failed batch isolation, three-section prompt labels, and budget trimming.
-- [ ] Run all syntax checks and the complete Node suite, then merge to main only after CI passes.
+- [x] Added a configurable Recent Raw History Window under Summarization Pacing (default 1 completed preceding batch; 0 disables; bounded maximum 5).
+- [x] Split the outbound prompt into long-term saved summaries, recent raw history, and the current passage. Excluded every active summary whose source span overlaps the raw-history window so the same events are not represented twice.
+- [x] Persisted only successfully completed batch source ranges; raw messages are exposed only from committed ranges after the preceding batch's summary, coverage, ghosting, and metadata are saved. Failed metadata writes roll the range back in memory.
+- [x] Preserved metadata-only batch discovery and strict sequential processing; future and failed/incomplete batch text is never eligible as history. Recent range anchors are remapped alongside existing chat deletion and branch repair.
+- [x] Counted all three sections and prompts against the 30,000-token ceiling. When necessary, the oldest raw-history batch is dropped first while preserving the immediate predecessor; the active batch is reduced next, and an oversized one-turn request is refused.
+- [x] Added regression tests for default/zero/multiple windows, immediate-predecessor selection, summary/raw overlap exclusion, completed-only persistence, three-section prompt labels, and the budget contract.
+- [x] GitHub Actions run #206 passed: all runtime syntax checks and 56 Node tests (0 failures).
+- [ ] Validate the feature on the user's large SillyTavern chat with Gemini 3.5 Flash Lite; automated tests do not replace live provider/device validation.
 
 ## Agreed next change — correct Connection Profile settings descriptions
 
@@ -295,3 +296,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Each summarizer request now separates older saved summaries, raw messages from the selected completed preceding batch window, and the active passage. Any saved snippet whose source span overlaps the raw window is omitted from long-term context, preventing the previous batch from appearing twice as both raw dialogue and summary.
 - The request budget includes recent raw history. If the request exceeds 30,000 estimated tokens, the oldest raw-history batch is dropped first; only then is the active multi-turn batch reduced. An oversized one-turn request is not sent.
 - Regression coverage added for range selection, overlap exclusion, setting defaults/UI, three-section prompt labels, and sequential persistence. CI verification pending.
+
+
+- Follow-up hardening: recent batch ranges are remapped on message deletion and clipped on branch repair. Raw-history rendering includes pinned source messages and bypasses outgoing regex rewrites, while retaining speaker labels and internal memory-marker stripping.
+- Completed batch ranges are persisted only after the summary/coverage and ghosting metadata have been saved. If the range metadata save fails, the in-memory range list is restored so that batch cannot be reused as history.
+- Final implementation CI: GitHub Actions run #206 passed 56/56 tests and all three runtime syntax checks.
