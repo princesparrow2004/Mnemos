@@ -96,7 +96,9 @@ test('connection runtime uses hardened URL builder and does not surface provider
 
 import {
     assembleSummaryBlock,
+    canRunAutomaticSummarization,
     createAsyncWorkGuard,
+    estimateContextOverflow,
     replaceMemoryMacros,
     resolveInjectionPlacement,
 } from '../runtime-helpers.mjs';
@@ -179,4 +181,40 @@ test('runtime wires prompt helpers and guards delayed callbacks with rejection h
     assert.match(source, /Delayed deletion repair failed:/);
     assert.match(source, /pacingStatus\(\)\.then\(t => \{/);
     assert.match(source, /if \(!asyncWorkGuard\.isCurrent\(token\)\) return;/);
+});
+
+
+test('Cache Maximizer fallback triggers when prompt measurement is missing or stale', () => {
+    const missingMeasurement = estimateContextOverflow({
+        chatTokens: 7600, budget: 10000, nextUserTokens: 100,
+    });
+    assert.equal(missingMeasurement.estimated, true);
+    assert.equal(missingMeasurement.willOverflow, true);
+    assert.equal(missingMeasurement.last, 7600);
+
+    const belowThreshold = estimateContextOverflow({
+        chatTokens: 6000, budget: 10000, nextUserTokens: 100,
+    });
+    assert.equal(belowThreshold.willOverflow, false);
+
+    const zeroBudget = estimateContextOverflow({
+        chatTokens: 500, budget: 0, nextUserTokens: 50,
+    });
+    assert.equal(zeroBudget.willOverflow, true);
+});
+
+test('automatic summarization pause gate blocks while paused and resumes when unpaused', () => {
+    assert.equal(canRunAutomaticSummarization({ enabled: true, paused: false, isSummarizing: false }), true);
+    assert.equal(canRunAutomaticSummarization({ enabled: true, paused: true, isSummarizing: false }), false);
+    assert.equal(canRunAutomaticSummarization({ enabled: false, paused: false, isSummarizing: false }), false);
+    assert.equal(canRunAutomaticSummarization({ enabled: true, paused: false, isSummarizing: true }), false);
+});
+
+test('runtime uses the missing/stale prompt-measure fallback and schedules a check on resume', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /estimateContextOverflow\(/);
+    assert.match(source, /const usableMeasurement = m && m\.chatId === currentChatId\(\) && !m\.stale/);
+    assert.match(source, /canRunAutomaticSummarization\(\{ enabled: s\.enabled, paused: s\.pauseSummarization, isSummarizing \}\)/);
+    assert.match(source, /Summarization resumed\. Checking the current chat for pending turns\.[\s\S]*?scheduleSummarization\(\)/);
+    assert.match(source, /eventSource\.on\(event_types\.MESSAGE_RECEIVED, onMessageReceived\)/);
 });
