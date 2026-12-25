@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, estimateInputTokens, extractRetryAfterMs, planCatchupBatches, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, selectRecentBatchRanges, snippetOverlapsRanges, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, estimateInputTokens, extractRetryAfterMs, planCatchupBatches, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, collectNonOverlappingSummaryText, selectRecentBatchRanges, snippetOverlapsRanges, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -1379,13 +1379,13 @@ function withPinnedContext(contextStr, chat, endIdx) {
 function buildFullContext(downToLayer = 0, excludedRanges = []) {
     const store = getChatStore();
     const parts = [];
+    const seen = new Set();
 
     for (let i = store.layers.length - 1; i >= downToLayer; i--) {
         const layer = store.layers[i];
         if (!layer || layer.length === 0) continue;
         for (const sn of layer) {
-            if (snippetOverlapsRanges(sn, excludedRanges)) continue;
-            parts.push(sn.text);
+            parts.push(...collectNonOverlappingSummaryText(sn, store.archive, excludedRanges, seen));
         }
     }
 
