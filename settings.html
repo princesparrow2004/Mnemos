@@ -386,17 +386,6 @@
                     </div>
 
                     <div class="sc-row">
-                        <label for="sc_recent_raw_history_window">
-                            <span>Recent Raw History Window</span>
-                            <small class="sc-hint">Include raw messages from the last N successfully completed batches as continuity context. Default 1 includes only the immediately preceding batch; 0 disables it. That batch's overlapping saved summary is excluded from long-term context, and all raw history counts toward the ~30,000-token request ceiling.</small>
-                        </label>
-                        <div class="sc-slider-row">
-                            <input type="range" id="sc_recent_raw_history_window" min="0" max="5" step="1" />
-                            <span id="sc_recent_raw_history_window_val" class="sc-val">1</span>
-                        </div>
-                    </div>
-
-                    <div class="sc-row">
                         <label for="sc_summarize_delay">
                             <span>Delay After Reply</span>
                             <small class="sc-hint">Wait this long after a reply before summarizing, e.g. so it runs while you write your next message. Summarizing always waits until SillyTavern has finished generating (continues, group replies and tool calls included); a new reply restarts the wait.</small>
