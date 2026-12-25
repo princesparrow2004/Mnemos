@@ -77,7 +77,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Verify in source that `summarizeOneBatchFromTurns()` selects at most `turnsPerSummary` eligible assistant turns and builds the passage only through the final selected assistant-message index. Added regression coverage for the planned batch sizes; live provider payload verification remains pending.
 - [x] Calculate progress from the same pointer-aware eligible-turn plan used by the worker; recompute the plan on every loop iteration, count empty/covered skips, and log planned batch sizes.
 - [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
-- [ ] Inspect token size per batch as well as turn count; implement and test a token ceiling so unusually long turns cannot exceed provider TPM limits even when turn-count batching is correct.
+- [x] Inspect token size per batch as well as turn count; implement a conservative ~30,000-token estimated input ceiling across passage, memory context, and summarizer prompts. Oversized multi-turn batches are reduced and replanned; a one-turn passage above the ceiling is refused before the provider request.
 
 ## Agreed next change — provider quota errors and catch-up failure handling
 
@@ -191,4 +191,5 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Source confirms the batch worker caps each provider passage at `turnsPerSummary` eligible assistant messages. For a synthetic 2,140-message alternating chat, 1,070 assistant turns minus 15 kept turns produces 1,055 turns / 106 batches at 10 per batch.
 - The old progress denominator did not reconcile `summarizedUpTo` with eligible turns. The new planner and worker share the same pointer-aware count, and progress logs the eligible count, overflow, batch size, and planned batch sizes.
 - Added a safety guard: if `summarizedUpTo` claims coverage but there are no saved summary snippets, Force Summarize stops without hiding or changing messages and explains the inconsistent metadata. Exact device cause remains unconfirmed until its chat metadata is inspected.
-- Token-ceiling investigation and live provider-payload verification remain open.
+- Added a conservative 30,000-token estimated input ceiling (ASCII at 3 chars/token, non-ASCII at least one token/code point) across passage, memory context, and prompts. Multi-turn batches shrink until under the ceiling; if one turn plus context still exceeds it, the provider request is not sent. The displayed total is recalculated when token-based splitting increases the number of batches.
+- Live device metadata and provider-payload verification remain open.
