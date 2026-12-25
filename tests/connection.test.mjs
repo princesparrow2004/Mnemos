@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
     buildOpenAIEndpoint,
     classifyConnectionError,
+    extractRetryAfterMs,
     redactCredentials,
     textTokenCacheKey,
     waitForRetry,
@@ -323,4 +324,27 @@ test('Connection Profile request excludes all SillyTavern preset and instruct pr
     assert.match(settings, /only its provider, URL, API key, and model/);
     assert.doesNotMatch(settings, /profile's prompt formatting and instruct template remain active/i);
     assert.doesNotMatch(settings, /profile still supplies[^<]*prompt formatting/i);
+});
+
+
+test('wrapped Gemini quota errors recover 429 status and retry delay', () => {
+    const wrapped = new Error('Google AI Studio API returned error: 429 Too Many Requests\\nRESOURCE_EXHAUSTED\\nPlease retry in 38.34363369s.');
+    assert.deepEqual(classifyConnectionError(wrapped), { status: 429, kind: 'transient', retryable: true });
+    assert.equal(Math.round(extractRetryAfterMs(wrapped)), 38344);
+    const structured = new Error('quota exceeded');
+    structured.code = 'RESOURCE_EXHAUSTED';
+    assert.equal(classifyConnectionError(structured).status, 429);
+    assert.equal(classifyConnectionError(structured).retryable, true);
+});
+
+test('wrapped provider errors without explicit status remain non-retryable', () => {
+    assert.equal(classifyConnectionError(new Error('Connection Profile configuration is invalid')).retryable, false);
+    assert.equal(classifyConnectionError(new Error('The word 429 appears in this unrelated description')).retryable, false);
+});
+
+test('catch-up stops after the first failed batch and leaves source coverage unchanged', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /Catch-up paused after a failed batch[\\s\\S]*?No messages were marked summarized/);
+    assert.match(source, /if \(lastSummarizerFailure\) \{[\\s\\S]*?break;/);
+    assert.match(source, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
 });
