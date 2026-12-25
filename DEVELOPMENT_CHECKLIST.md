@@ -345,3 +345,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Updated settings copy and added regression tests for the complete safety payload, independent reasoning configuration, and absence of the old thinkingBudget behavior.
 - [x] GitHub Actions PR run #274 passed all three runtime syntax checks and 58/58 Node tests. PR #17 is ready for final CI confirmation after this checklist update; merge to `main` remains pending.
 
+## Agreed follow-up — Gemini safety threshold modes
+
+- [x] Add a three-state Gemini safety selector: Auto (omit explicit safety overrides), BLOCK_NONE (disable automated blocking while retaining safety ratings), and OFF (disable configurable filters and omit safety-rating metadata).
+- [x] Apply the selected threshold to exactly the four active configurable categories: HARASSMENT, HATE_SPEECH, SEXUALLY_EXPLICIT, and DANGEROUS_CONTENT. Do not send deprecated CIVIC_INTEGRITY.
+- [x] Keep the safety selector independent of Reasoning: None; do not restore the removed Gemini No-Think behavior without a separate explicit decision and endpoint-specific implementation.
+- [x] Update settings descriptions and quick actions for both BLOCK_NONE and OFF; add regression coverage for all three modes, category names, independence, and legacy setting fallback.
+- [ ] Verify the SillyTavern Connection Profile provider's actual Gemini request shape and perform a live request where credentials/model access are available; automated payload tests alone do not prove endpoint acceptance.
+
+Implementation note: source review found the original Gemini BLOCK_NONE quick-action handler did not copy `profileGeminiSafetyMode` back into saved settings or update the selector, so the button could appear to work without changing the outgoing payload. The handler now persists and reflects both safety quick actions. Regression coverage checks this wiring. CI pending; live provider acceptance remains unverified.
