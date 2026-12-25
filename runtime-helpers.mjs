@@ -205,19 +205,24 @@ export function buildProfileGenerationConfig(settings = {}) {
         presence_penalty: numberOr(settings.profilePresencePenalty, 0.0),
     };
     const mode = String(settings.profileReasoningMode || 'auto').toLowerCase();
-    if (mode === 'gemini-no-think') {
-        overridePayload.thinkingBudget = 0;
-    } else {
-        // Empty string is ST's neutral/Auto value. Include it explicitly so a
-        // profile preset's reasoning_effort cannot leak into Mnemos requests.
-        overridePayload.reasoning_effort = ['none', 'low', 'medium', 'high'].includes(mode) ? mode : '';
+    // Legacy gemini-no-think settings are intentionally treated as Auto. They
+    // must never send thinkingBudget: 0; reasoning and Gemini safety are separate.
+    overridePayload.reasoning_effort = ['none', 'low', 'medium', 'high'].includes(mode) ? mode : '';
+
+    if (settings.profileGeminiSafetyMode === 'block-none') {
+        overridePayload.safetySettings = [
+            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+        ];
     }
     return { maxTokens, overridePayload };
 }
 
 /** Apply a profile quick mode without mutating existing settings. */
 export function applyProfileQuickMode(settings = {}, mode) {
-    if (mode === 'gemini-no-think') return { ...settings, profileReasoningMode: 'gemini-no-think' };
+    if (mode === 'gemini-block-none') return { ...settings, profileGeminiSafetyMode: 'block-none' };
     if (mode === 'reasoning-none') return { ...settings, profileReasoningMode: 'none' };
     return { ...settings };
 }
