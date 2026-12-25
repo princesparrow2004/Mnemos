@@ -13,6 +13,15 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Work on `dev`; only promote tested, reviewed changes to `main` deliberately.
 - [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
 
+
+## Phase 0 — Upgrade safety (do before feature work)
+
+- [ ] Add a one-time, non-destructive migration from `extensionSettings.summaryception` to `extensionSettings.mnemos`, preserving existing Mnemos values and saving through SillyTavern settings.
+- [ ] Add a per-chat, non-destructive migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; preserve the original namespace, handle conflicts, and persist migrated metadata.
+- [ ] Preserve compatibility with the legacy `{{summaryception}}` memory marker while supporting `{{mnemos}}`.
+- [ ] Remove or safely redact full Connection Profile response logging.
+- [ ] Add automated regression tests for migration, macro compatibility, and connection logging before considering upgrade safety complete.
+
 ## Phase 1 — Baseline and identity
 
 - [ ] Audit the current fork against its upstream baseline; document what is already changed and what behavior must be preserved.
