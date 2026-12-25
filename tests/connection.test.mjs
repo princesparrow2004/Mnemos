@@ -474,3 +474,28 @@ test('catch-up estimates actual summarizer text instead of the numeric character
     assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
     assert.ok(estimateInputTokens('x'.repeat(300000), 3) > 30000);
 });
+
+
+test('nested Connection Profile causes classify Gemini quota exhaustion as retryable', () => {
+    const provider = new Error('You exceeded your current quota. RESOURCE_EXHAUSTED: Generate content input tokens per minute limit exceeded.');
+    provider.code = 'RESOURCE_EXHAUSTED';
+    const adapter = new Error('Connection Profile request failed', { cause: provider });
+    const outer = new Error('Summarizer rejected request', { cause: adapter });
+    assert.deepEqual(classifyConnectionError(outer), { status: 429, kind: 'transient', retryable: true });
+});
+
+test('nested quota cause honors Google Please retry in seconds', () => {
+    const provider = new Error('Quota exceeded. RESOURCE_EXHAUSTED. Please retry in 45.256512999s.');
+    const adapter = new Error('Connection Profile request failed', { cause: provider });
+    const outer = new Error('Summarizer rejected request', { cause: adapter });
+    assert.equal(extractRetryAfterMs(outer), 45256.512999);
+    assert.equal(classifyConnectionError(outer).retryable, true);
+});
+
+test('nested quota wording is retryable even without a structured status code', () => {
+    const wrapped = new Error('Connection Profile request failed', {
+        cause: new Error('Quota exceeded for metric: generate_content_input_token_count'),
+    });
+    assert.equal(classifyConnectionError(wrapped).retryable, true);
+    assert.equal(classifyConnectionError(wrapped).status, 429);
+});
