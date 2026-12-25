@@ -617,6 +617,9 @@ test('three-section summarizer prompt separates older summaries, completed raw h
     assert.match(source, /<recent_raw_history>[\s\S]*?\{\{recent_raw_history\}\}[\s\S]*?<\/recent_raw_history>/);
     assert.match(source, /<current_passage>[\s\S]*?\{\{story_txt\}\}[\s\S]*?<\/current_passage>/);
     assert.match(source, /use it for nuance, continuity, voice, and relationships, but do not summarize those events again/);
+    assert.match(source, /SUMMARIZER_SECTION_GUIDANCE/);
+    assert.match(source, /prompt \+= `\\n\\n\$\{SUMMARIZER_SECTION_GUIDANCE\}`/);
+    assert.equal((source.match(/SUMMARIZER_SECTION_GUIDANCE\]\.join/g) || []).length, 4);
     assert.match(source, /recordCompletedBatchRange\(store, passageStart, endIdx\)[\s\S]*?await saveChatStore\(\)/);
 });
 
