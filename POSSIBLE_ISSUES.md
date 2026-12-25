@@ -63,6 +63,9 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ### Confirmed from source — medium priority
 
+- [ ] **Prompt-cache churn during memory updates.** `assembleSummaryBlock()` numbers and concatenates the current active snippet list on each update, while `updateInjection()` replaces the whole extension prompt. Audit append/promotion/merge ordering and macro/depth placements to determine which changes unnecessarily invalidate a provider's cached prefix; add deterministic assembly tests before changing formatting.
+- [ ] **Delayed callbacks are not consistently chat-scoped.** The stale-snippet regeneration callback after branch repair, delayed chat-change repair, scheduled summarization ticks, prompt-measure bookkeeping, and pacing readout can finish after a chat switch or disable. Guard callbacks with a chat identity plus generation token and handle rejected async callbacks.
+
 - [ ] **Token-count fallback accuracy.** Character-ratio estimates can diverge from provider tokenization when SillyTavern tokenization is unavailable; validate fallback pacing and multimodal/long-message behavior.
 - [ ] **Credential exposure outside connection error paths.** Complete the audit of exported diagnostics and saved settings for API keys and authorization headers; the connection request/error/log paths now have targeted redaction coverage.
 
