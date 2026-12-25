@@ -49,6 +49,14 @@ export function extractRetryAfterMs(error) {
     return null;
 }
 
+/** Detect explicit provider context-window rejection without confusing quota/rate-limit errors. */
+export function isContextWindowError(error) {
+    const chain = errorCauseChain(error);
+    const message = chain.map(item => String(item?.message ?? '')).join('\n');
+    if (!message) return false;
+    return /(?:context (?:length|window|size)|maximum context|context limit|prompt (?:is )?too long|prompt length|input (?:is )?too long|too many tokens|maximum input tokens|token limit|request (?:entity )?too large|payload too large|exceeds? (?:the )?(?:model|maximum|allowed) token)/i.test(message);
+}
+
 export function classifyConnectionError(error) {
     const chain = errorCauseChain(error);
     const messages = chain.map(item => String(item?.message ?? '')).filter(Boolean);
