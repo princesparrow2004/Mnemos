@@ -2084,11 +2084,26 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentR
         enabled: s.enabled,
     });
 
-    const prompt = (promptOverride || s.summarizerUserPrompt)
+    const promptTemplate = promptOverride || s.summarizerUserPrompt;
+    const hasLongTermSection = promptTemplate.includes('<long_term_summary_context>');
+    const contextValue = hasLongTermSection
+        ? (contextStr || EMPTY_CONTEXT)
+        : `<long_term_summary_context>\\n${contextStr || EMPTY_CONTEXT}\\n</long_term_summary_context>`;
+    const hasCurrentSection = promptTemplate.includes('<current_passage>');
+    const storyValue = hasCurrentSection ? storyTxt : `<current_passage>\\n${storyTxt}\\n</current_passage>`;
+    let prompt = promptTemplate
         .replace('{{player_name}}', getPlayerName())
-        .replace('{{context_str}}', contextStr || EMPTY_CONTEXT)
+        .replace('{{context_str}}', contextValue)
         .replace('{{recent_raw_history}}', recentRawHistoryStr || '(none yet)')
-        .replace('{{story_txt}}', storyTxt);
+        .replace('{{story_txt}}', storyValue);
+    // Custom/legacy prompts may not yet have the new placeholder. Still provide
+    // the raw-history section separately, immediately before the current passage.
+    if (recentRawHistoryStr && !promptTemplate.includes('{{recent_raw_history}}')) {
+        const rawSection = `<recent_raw_history>\\n${recentRawHistoryStr}\\n</recent_raw_history>\\n\\n`;
+        const currentStart = prompt.indexOf('<current_passage>');
+        if (currentStart >= 0) prompt = prompt.slice(0, currentStart) + rawSection + prompt.slice(currentStart);
+        else prompt += `\\n\\n${rawSection}`;
+    }
 
     log('── Summarizer Call ──');
     log('Context str length:', contextStr.length, 'chars');
