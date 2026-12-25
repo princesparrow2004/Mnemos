@@ -78,6 +78,7 @@ test('runtime wires safe retry, token identity and version source; manifest vers
     const versionValue = version.match(/MNEMOS_VERSION = '([^']+)'/)?.[1];
     assert.equal(versionValue, manifest.version);
     assert.match(runtime, /await waitForRetry\(delay, signal\)/);
+    assert.match(runtime, /return classifyConnectionError\(error\)\.retryable/);
     assert.match(runtime, /textTokenCacheKey\(str, tokenizerIdentity, modelIdentity\)/);
     assert.match(runtime, /MNEMOS_VERSION/);
 });
@@ -86,6 +87,9 @@ test('connection runtime uses hardened URL builder and does not surface provider
     const source = await readFile(new URL('../connectionutil.js', import.meta.url), 'utf8');
     assert.match(source, /buildOpenAIEndpoint\(url\)/);
     assert.match(source, /classifyConnectionError\(error\)/);
+    assert.match(source, /redactCredentials\(proxyError\.message\)/);
+    assert.match(source, /redactCredentials\(directError\.message\)/);
+    assert.match(source, /redactCredentials\(error\?\.message \|\| error\)/);
     assert.doesNotMatch(source, /request failed \(\$\{response\.status\}\): \$\{errorText\}/);
     assert.doesNotMatch(source, /Original error: \$\{msg\}/);
 });
