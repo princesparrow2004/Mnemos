@@ -3713,7 +3713,12 @@ function updateUI() {
         $('#sc_preview').val(preview || '(empty — no summaries yet)');
         updatePassagePreview();
 
-        updateSnippetBrowser();
+        if (isMemoryDrawerOpen()) {
+            updateSnippetBrowser();
+            snippetBrowserDirty = false;
+        } else {
+            snippetBrowserDirty = true;
+        }
         updateCustomPromptSlots();
     } catch (e) {
         log('updateUI error:', e);
@@ -3760,18 +3765,34 @@ function renderSourceTree(store, sn, depth = 0) {
     if (!isMerged(sn) || depth > TUNING.sourceTreeMaxDepth) return '';
     const kids = sn.sources.map(id => store.archive[id]).filter(Boolean);
     if (!kids.length) return '';
-    let html = `<details class="sc-tree"><summary>Made from ${kids.length} snippet${kids.length === 1 ? '' : 's'}</summary>`;
-    for (const c of kids) {
-        const span = spanOf(c);
-        const meta = [`L${c.layer ?? '?'}`];
+    // Descendants are built only when the user expands this specific lineage.
+    return `<details class="sc-tree" data-source-tree-id="${escapeHtml(sn.id || '')}" data-source-tree-depth="${depth}">
+        <summary>Made from ${kids.length} snippet${kids.length === 1 ? '' : 's'}</summary>
+        <div class="sc-tree-contents"><span class="sc-muted">Expand to load source snippets.</span></div>
+    </details>`;
+}
+
+function renderSourceTreeContents(store, sn, depth) {
+    if (!isMerged(sn) || depth > TUNING.sourceTreeMaxDepth) return '';
+    const kids = sn.sources.map(id => store.archive[id]).filter(Boolean);
+    let html = '';
+    for (const child of kids) {
+        const span = spanOf(child);
+        const meta = [`L${child.layer ?? '?'}`];
         if (span) meta.push(`turns ${span[0]}–${span[1]}`);
-        html += `<div class="sc-tree-node${c.gone ? ' sc-tree-gone' : ''}">
-            <div class="sc-tree-text">${escapeHtml(c.text || '')}</div>
-            <div class="sc-snippet-meta">${meta.join(' · ')}${snippetFlags(c)}</div>
-            ${renderSourceTree(store, c, depth + 1)}
+        html += `<div class="sc-tree-node${child.gone ? ' sc-tree-gone' : ''}">
+            <div class="sc-tree-text">${escapeHtml(child.text || '')}</div>
+            <div class="sc-snippet-meta">${meta.join(' · ')}${snippetFlags(child)}</div>
+            ${renderSourceTree(store, child, depth + 1)}
         </div>`;
     }
-    return html + '</details>';
+    return html || '<span class="sc-muted">Source snippets are no longer available.</span>';
+}
+
+let snippetBrowserDirty = true;
+
+function isMemoryDrawerOpen() {
+    return $('#sc_snippet_browser').closest('.inline-drawer-content').is(':visible');
 }
 
 function updateSnippetBrowser() {
@@ -3985,6 +4006,40 @@ function escapeHtml(text) {
 }
 
 function bindUIEvents() {
+    // Defer the potentially large snippet browser until the nested Memory drawer
+    // is actually opened. SillyTavern's inline-drawer handler toggles visibility
+    // on the same click; the timer observes the post-toggle state.
+    $(document).on('click', '.sc-group > .inline-drawer-toggle', function () {
+        const group = $(this).closest('.sc-group');
+        if (!group.find('#sc_snippet_browser').length) return;
+        setTimeout(() => {
+            if (isMemoryDrawerOpen() && snippetBrowserDirty) {
+                updateSnippetBrowser();
+                snippetBrowserDirty = false;
+            }
+        }, 0);
+    });
+
+    // Archived lineage is loaded one level at a time, only when expanded.
+    $(document).on('click', '.sc-tree > summary', function () {
+        const details = $(this).parent('details');
+        setTimeout(() => {
+            if (!details.prop('open') || details.attr('data-loaded') === 'true') return;
+            const store = getChatStore();
+            const sourceId = String(details.attr('data-source-tree-id') || '');
+            const depth = Number(details.attr('data-source-tree-depth')) || 0;
+            const source = [...store.layers.flat(), ...Object.values(store.archive || {})]
+                .find(sn => sn?.id === sourceId);
+            if (!source) {
+                details.find('.sc-tree-contents').html('<span class="sc-muted">Source snippet unavailable.</span>');
+                details.attr('data-loaded', 'true');
+                return;
+            }
+            details.find('.sc-tree-contents').html(renderSourceTreeContents(store, source, depth));
+            details.attr('data-loaded', 'true');
+        }, 0);
+    });
+
     $(document).on('change', '#sc_enabled', function () {
         getSettings().enabled = $(this).prop('checked');
         asyncWorkGuard.invalidate();

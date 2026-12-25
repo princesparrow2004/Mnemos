@@ -420,3 +420,24 @@ test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn bat
     assert.match(source, /one-turn passage plus its context is too large[\s\S]*?It was not sent/);
     assert.match(source, /result === BATCH_INPUT_TOO_LARGE/);
 });
+
+
+test('Memory drawer defers snippet browser rendering until the nested drawer opens', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /if \(isMemoryDrawerOpen\(\)\)\s*\{\s*updateSnippetBrowser\(\);/);
+    assert.match(source, /snippetBrowserDirty = true;/);
+    assert.match(source, /\.sc-group > \.inline-drawer-toggle/);
+    assert.match(source, /if \(isMemoryDrawerOpen\(\) && snippetBrowserDirty\)/);
+});
+
+test('snippet lineage descendants are rendered only after an individual source tree is expanded', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const renderStart = source.indexOf('function renderSourceTree(store, sn, depth = 0)');
+    const renderEnd = source.indexOf('function renderSourceTreeContents', renderStart);
+    assert.ok(renderStart >= 0 && renderEnd > renderStart);
+    const initialRenderer = source.slice(renderStart, renderEnd);
+    assert.match(initialRenderer, /data-source-tree-id/);
+    assert.doesNotMatch(initialRenderer, /renderSourceTree\(store, child/);
+    assert.match(source, /\.sc-tree > summary/);
+    assert.match(source, /renderSourceTreeContents\(store, source, depth\)/);
+});
