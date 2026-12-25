@@ -244,3 +244,21 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Inspected SillyTavern tag 1.20.1 `public/scripts/extensions/shared.js`: `sendRequest(profileId, prompt, maxTokens, custom, overridePayload)` places `includePreset`/`includeInstruct` in the fourth argument and applies provider overrides from the fifth. ST wraps most processing errors as a generic `API request failed` and preserves the actionable exception in `Error.cause`.
 - Mnemos now unwraps that cause chain, classifies the underlying error, and includes its credential-redacted message in the failure notification. `max_tokens` is no longer duplicated in `overridePayload`; the positional `maxTokens` argument is authoritative.
 - Automated regression coverage added for the ST 1.20.1 call shape and cause-chain diagnostics. Live device validation is still required; no claim is made that the user's exact Gemini client-side failure is already resolved.
+
+
+## Agreed next fix — enforce catch-up input ceiling using actual text
+
+- [x] Fix the token estimator call: pass the actual concatenated passage, prior context, system prompt, and user prompt—not the numeric character count. The previous call coerced the character count to a short digit string, bypassing the 30,000-token guard.
+- [x] Add regression coverage proving a 300,000-character request is estimated above the safety ceiling and the runtime passes actual summarizer text to the estimator.
+- [ ] Validate on the user's Gemini 3.5 Flash Lite chat that oversized catch-up work is split/reduced before provider submission, with no loss or advancement of source coverage on failed batches.
+- [ ] Reassess catch-up pacing against provider input-tokens-per-minute limits; per-request size and aggregate per-minute quota are separate constraints.
+
+
+## Agreed follow-up — retry Google quota failures inside Connection Profile causes
+
+- [x] Inspect nested \`Error.cause\` chains (bounded and cycle-safe) when classifying Connection Profile failures.
+- [x] Classify nested \`429\`, \`Quota exceeded\`, and \`RESOURCE_EXHAUSTED\` provider errors as retryable rate limits.
+- [x] Extract Google \`Please retry in ...s\` delays from nested causes and use the existing retry wait/backoff path.
+- [x] Add regression tests for nested cause chains, quota classification, and fractional retry delays.
+- [ ] Verify PR #10 CI passes with both the token-estimation and nested quota-retry regressions, then merge the complete change into \`main\`.
+- [ ] Live-test Gemini 3.5 Flash Lite catch-up and confirm retry timing and safe batch retention on-device.
