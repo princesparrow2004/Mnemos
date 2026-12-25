@@ -301,7 +301,7 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         const raw = await service.sendRequest(profileId, messages, maxTokens, signal ? { signal } : undefined);
 
         // Debug: log what we actually got back
-        console.log(MODULE_NAME, 'Profile sendRequest returned:', typeof raw, raw);
+        // Do not log provider responses: they may contain private chat content or metadata.
 
         // Handle various possible return types
         let result;
