@@ -1,0 +1,317 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import {
+    buildOpenAIEndpoint,
+    classifyConnectionError,
+    redactCredentials,
+    textTokenCacheKey,
+    waitForRetry,
+} from '../runtime-helpers.mjs';
+
+test('OpenAI endpoint builder preserves custom base paths and existing completion paths', () => {
+    assert.equal(buildOpenAIEndpoint('https://api.example.com'), 'https://api.example.com/v1/chat/completions');
+    assert.equal(buildOpenAIEndpoint('https://host.example/proxy/llm/v1/'), 'https://host.example/proxy/llm/v1/chat/completions');
+    assert.equal(buildOpenAIEndpoint('https://host.example/custom/chat/completions?x=1'), 'https://host.example/custom/chat/completions?x=1');
+    assert.equal(buildOpenAIEndpoint('http://localhost:1234/v1'), 'http://localhost:1234/v1/chat/completions');
+    assert.throws(() => buildOpenAIEndpoint('file:///etc/passwd'), /HTTP or HTTPS/);
+    assert.throws(() => buildOpenAIEndpoint('not a url'), /valid.*URL/);
+});
+
+test('connection error classification uses structured status and code, not misleading prose', () => {
+    assert.deepEqual(classifyConnectionError({ status: 401, message: 'temporary network issue' }), { status: 401, kind: 'auth', retryable: false });
+    assert.equal(classifyConnectionError({ response: { status: 429 } }).retryable, true);
+    assert.equal(classifyConnectionError({ statusCode: 503 }).retryable, true);
+    assert.equal(classifyConnectionError({ status: 404, message: 'server overloaded' }).kind, 'not_found');
+    assert.equal(classifyConnectionError({ status: 400, message: 'timeout' }).retryable, false);
+    assert.equal(classifyConnectionError({ code: 'ECONNRESET' }).retryable, true);
+});
+
+test('credential redaction removes configured secrets, bearer tokens, URL credentials and query secrets', () => {
+    const input = 'key=explicit-secret Bearer abc.def https://user:pass@example.test/x?api_key=xyz';
+    const safe = redactCredentials(input, ['explicit-secret']);
+    for (const secret of ['explicit-secret', 'abc.def', 'user:pass', 'xyz']) assert.equal(safe.includes(secret), false);
+    assert.match(safe, /\[REDACTED\]/);
+});
+
+test('retry wait removes its abort listener after timer resolution and abort', async () => {
+    const controller = new AbortController();
+    const added = [];
+    const removed = [];
+    const signal = {
+        get aborted() { return controller.signal.aborted; },
+        addEventListener(type, fn, options) { added.push({ type, fn, options }); controller.signal.addEventListener(type, fn, options); },
+        removeEventListener(type, fn) { removed.push({ type, fn }); controller.signal.removeEventListener(type, fn); },
+    };
+    await waitForRetry(0, signal);
+    assert.equal(added.length, 1);
+    assert.equal(removed.length, 1);
+    assert.equal(added[0].fn, removed[0].fn);
+
+    const second = new AbortController();
+    const secondRemoved = [];
+    const secondSignal = {
+        get aborted() { return second.signal.aborted; },
+        addEventListener(type, fn, options) { second.signal.addEventListener(type, fn, options); this.listener = fn; },
+        removeEventListener(type, fn) { secondRemoved.push(fn); second.signal.removeEventListener(type, fn); },
+    };
+    const waiting = waitForRetry(10000, secondSignal);
+    second.abort();
+    await waiting;
+    assert.deepEqual(secondRemoved, [secondSignal.listener]);
+});
+
+test('text token cache identity changes with tokenizer and model', () => {
+    const base = textTokenCacheKey('same text', 'tok-a', 'model-a');
+    assert.notEqual(base, textTokenCacheKey('same text', 'tok-b', 'model-a'));
+    assert.notEqual(base, textTokenCacheKey('same text', 'tok-a', 'model-b'));
+    assert.equal(base, textTokenCacheKey('same text', 'tok-a', 'model-a'));
+});
+
+test('runtime wires safe retry, token identity and version source; manifest version matches', async () => {
+    const [runtime, manifestText, version] = await Promise.all([
+        readFile(new URL('../index.js', import.meta.url), 'utf8'),
+        readFile(new URL('../manifest.json', import.meta.url), 'utf8'),
+        readFile(new URL('../version.mjs', import.meta.url), 'utf8'),
+    ]);
+    const manifest = JSON.parse(manifestText);
+    const versionValue = version.match(/MNEMOS_VERSION = '([^']+)'/)?.[1];
+    assert.equal(versionValue, manifest.version);
+    assert.match(runtime, /await waitForRetry\(delay, signal\)/);
+    assert.match(runtime, /return classifyConnectionError\(error\)\.retryable/);
+    assert.match(runtime, /textTokenCacheKey\(str, tokenizerIdentity, modelIdentity\)/);
+    assert.match(runtime, /MNEMOS_VERSION/);
+});
+
+test('connection runtime uses hardened URL builder and does not surface provider error bodies', async () => {
+    const source = await readFile(new URL('../connectionutil.js', import.meta.url), 'utf8');
+    assert.match(source, /buildOpenAIEndpoint\(url\)/);
+    assert.match(source, /classifyConnectionError\(error\)/);
+    assert.match(source, /redactCredentials\(proxyError\.message\)/);
+    assert.match(source, /redactCredentials\(directError\.message\)/);
+    assert.match(source, /redactCredentials\(error\?\.message \|\| error\)/);
+    assert.doesNotMatch(source, /request failed \(\$\{response\.status\}\): \$\{errorText\}/);
+    assert.doesNotMatch(source, /Original error: \$\{msg\}/);
+});
+
+import {
+    applyProfileQuickMode,
+    assembleSummaryBlock,
+    buildProfileGenerationConfig,
+    canRunAutomaticSummarization,
+    createAsyncWorkGuard,
+    estimateContextOverflow,
+    replaceMemoryMacros,
+    resolveInjectionPlacement,
+} from '../runtime-helpers.mjs';
+
+test('summary assembly is deterministic and appending preserves the prior serialized prefix', () => {
+    const template = '<memory>\n{{summary}}\n</memory>';
+    const first = assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }], template);
+    const appended = assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }, { text: 'New event' }], template);
+    assert.equal(assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }], template), first);
+    assert.ok(appended.startsWith(first.slice(0, first.indexOf('\n</memory>'))));
+    assert.ok(appended.includes('  3. New event'));
+    assert.equal(assembleSummaryBlock([], template), '');
+});
+
+test('summary merge changes only the replaced summary segment while retaining earlier prefix', () => {
+    const template = 'HEADER\n{{summary}}\nFOOTER';
+    const before = assembleSummaryBlock(['A', 'B', 'C'], template);
+    const after = assembleSummaryBlock(['A', 'B+C merged'], template);
+    assert.ok(after.startsWith('HEADER\n  1. A\n'));
+    assert.ok(before.startsWith('HEADER\n  1. A\n'));
+    assert.ok(after.endsWith('\nFOOTER'));
+    assert.ok(after.includes('2. B+C merged'));
+});
+
+test('injection placement resolves role, scan and depth without moving chat-top injection', () => {
+    const positions = { after_main: 0, in_chat: 1, chat_top: 1, before_main: 2 };
+    const roles = { system: 0, user: 1, assistant: 2 };
+    const defaults = { injectionPosition: 'chat_top', injectionDepth: 12, injectionRole: 'user' };
+    assert.deepEqual(resolveInjectionPlacement(
+        { injectionPosition: 'chat_top', injectionDepth: 4, injectionRole: 'system', injectionScan: true },
+        positions, roles, defaults, { topDepth: 10000, maxDepth: 100 }
+    ), { position: 1, depth: 10000, role: 0, scan: true });
+    assert.deepEqual(resolveInjectionPlacement(
+        { injectionPosition: 'in_chat', injectionDepth: 999, injectionRole: 'assistant' },
+        positions, roles, defaults, { topDepth: 10000, maxDepth: 100 }
+    ), { position: 1, depth: 100, role: 2, scan: false });
+});
+
+test('macro insertion fills only the first marker and removes duplicates and legacy aliases', () => {
+    const original = [
+        { mes: 'Before {{mnemos}} after', name: 'User' },
+        { mes: '{{summaryception}}', name: 'Assistant' },
+        { mes: 'Keep this message', name: 'User' },
+    ];
+    const output = replaceMemoryMacros(original, 'MEMORY BLOCK');
+    assert.deepEqual(output, [
+        { mes: 'Before MEMORY BLOCK after', name: 'User' },
+        { mes: 'Keep this message', name: 'User' },
+    ]);
+    assert.equal(original.length, 3, 'input prompt array is not mutated');
+    assert.equal(replaceMemoryMacros([{ mes: '{{mnemos}}' }], '').length, 0);
+});
+
+test('async work guard invalidates callbacks on chat switch, disable and re-enable', () => {
+    let chatId = 'chat-A';
+    let enabled = true;
+    const guard = createAsyncWorkGuard({ getChatId: () => chatId, isEnabled: () => enabled });
+    const first = guard.capture();
+    assert.equal(guard.isCurrent(first), true);
+    chatId = 'chat-B';
+    assert.equal(guard.isCurrent(first), false);
+    const second = guard.capture();
+    enabled = false;
+    assert.equal(guard.isCurrent(second), false);
+    enabled = true;
+    guard.invalidate();
+    assert.equal(guard.isCurrent(second), false);
+    const third = guard.capture();
+    assert.equal(guard.isCurrent(third), true);
+});
+
+test('runtime wires prompt helpers and guards delayed callbacks with rejection handling', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /formatSummaryBlock\(orderedActiveSnippets\(store\), s\.injectionTemplate\)/);
+    assert.match(source, /resolveInjectionPlacement\(s, INJECTION_POSITIONS/);
+    assert.match(source, /replaceMemoryMacros\(promptChat, block\)/);
+    assert.match(source, /createAsyncWorkGuard\(/);
+    assert.match(source, /resummarizeStaleSnippets\(token\)/);
+    assert.match(source, /Scheduled summarization failed:/);
+    assert.match(source, /Delayed deletion repair failed:/);
+    assert.match(source, /pacingStatus\(\)\.then\(t => \{/);
+    assert.match(source, /if \(!asyncWorkGuard\.isCurrent\(token\)\) return;/);
+});
+
+
+test('Cache Maximizer fallback triggers when prompt measurement is missing or stale', () => {
+    const missingMeasurement = estimateContextOverflow({
+        chatTokens: 8000, budget: 10000, nextUserTokens: 100,
+    });
+    assert.equal(missingMeasurement.estimated, true);
+    assert.equal(missingMeasurement.willOverflow, true);
+    assert.equal(missingMeasurement.last, 8000);
+
+    const belowThreshold = estimateContextOverflow({
+        chatTokens: 6000, budget: 10000, nextUserTokens: 100,
+    });
+    assert.equal(belowThreshold.willOverflow, false);
+
+    const zeroBudget = estimateContextOverflow({
+        chatTokens: 500, budget: 0, nextUserTokens: 50,
+    });
+    assert.equal(zeroBudget.willOverflow, true);
+});
+
+test('automatic summarization pause gate blocks while paused and resumes when unpaused', () => {
+    assert.equal(canRunAutomaticSummarization({ enabled: true, paused: false, isSummarizing: false }), true);
+    assert.equal(canRunAutomaticSummarization({ enabled: true, paused: true, isSummarizing: false }), false);
+    assert.equal(canRunAutomaticSummarization({ enabled: false, paused: false, isSummarizing: false }), false);
+    assert.equal(canRunAutomaticSummarization({ enabled: true, paused: false, isSummarizing: true }), false);
+});
+
+test('runtime uses the missing/stale prompt-measure fallback and schedules a check on resume', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /estimateContextOverflow\(/);
+    assert.match(source, /const usableMeasurement = m && m\.chatId === currentChatId\(\) && !m\.stale/);
+    assert.match(source, /canRunAutomaticSummarization\(\{ enabled: s\.enabled, paused: s\.pauseSummarization, isSummarizing \}\)/);
+    assert.match(source, /Summarization resumed\. Checking the current chat for pending turns\.[\s\S]*?scheduleSummarization\(\)/);
+    assert.match(source, /eventSource\.on\(event_types\.MESSAGE_RECEIVED, onMessageReceived\)/);
+});
+
+
+test('Connection Profile generation parameters override preset sampling but not profile routing', () => {
+    const result = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileTemperature: 0.2,
+        profileMaxTokens: 600,
+        profileTopP: 1,
+        profileFrequencyPenalty: 0,
+        profilePresencePenalty: 0,
+        profileReasoningMode: 'auto',
+    });
+    assert.equal(result.maxTokens, 600);
+    assert.deepEqual(result.overridePayload, {
+        temperature: 0.2,
+        top_p: 1,
+        frequency_penalty: 0,
+        presence_penalty: 0,
+        max_tokens: 600,
+        reasoning_effort: '',
+    });
+    for (const field of ['model', 'chat_completion_source', 'custom_url', 'secret_id', 'api_server', 'api_type']) {
+        assert.equal(Object.hasOwn(result.overridePayload, field), false, field + ' must remain profile-owned');
+    }
+});
+
+test('Connection Profile generation toggle enables dedicated settings and restores legacy behavior when disabled', () => {
+    const enabled = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileMaxTokens: 600,
+        profileTemperature: 0.2,
+    });
+    assert.equal(enabled.maxTokens, 600);
+    assert.equal(enabled.overridePayload.temperature, 0.2);
+
+    const disabled = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: false,
+        summarizerResponseLength: 1200,
+        profileMaxTokens: 600,
+        profileTemperature: 0.2,
+    });
+    assert.equal(disabled.maxTokens, 1200);
+    assert.deepEqual(disabled.overridePayload, {});
+
+    assert.equal(buildProfileGenerationConfig({ profileGenerationParamsEnabled: false }).maxTokens, 4096);
+});
+
+test('Gemini No-Think quick apply sets thinkingBudget to zero', () => {
+    const next = applyProfileQuickMode({ profileReasoningMode: 'high' }, 'gemini-no-think');
+    assert.equal(next.profileReasoningMode, 'gemini-no-think');
+    const { overridePayload } = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileReasoningMode: next.profileReasoningMode,
+    });
+    assert.equal(overridePayload.thinkingBudget, 0);
+    assert.equal(Object.hasOwn(overridePayload, 'reasoning_effort'), false);
+});
+
+test('Reasoning None quick apply sends reasoning_effort none', () => {
+    const next = applyProfileQuickMode({ profileReasoningMode: 'high' }, 'reasoning-none');
+    assert.equal(next.profileReasoningMode, 'none');
+    const { overridePayload } = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileReasoningMode: next.profileReasoningMode,
+    });
+    assert.equal(overridePayload.reasoning_effort, 'none');
+    assert.equal(Object.hasOwn(overridePayload, 'thinkingBudget'), false);
+});
+
+test('Connection Profile request passes Mnemos overridePayload after retaining profile preset options', async () => {
+    const [connection, runtime, settings] = await Promise.all([
+        readFile(new URL('../connectionutil.js', import.meta.url), 'utf8'),
+        readFile(new URL('../index.js', import.meta.url), 'utf8'),
+        readFile(new URL('../settings.html', import.meta.url), 'utf8'),
+    ]);
+    assert.match(connection, /buildProfileGenerationConfig\(settings\)/);
+    assert.match(connection, /includePreset: true, includeInstruct: true/);
+    assert.match(connection, /service\.sendRequest\([\s\S]*?overridePayload/);
+    assert.match(runtime, /profileGenerationParamsEnabled: true/);
+    assert.match(runtime, /applyProfileQuickMode\(s\(\), mode\)/);
+    assert.match(runtime, /updateProfileGenerationUI\(\)/);
+    for (const id of [
+        'mnemos_profile_generation_enabled',
+        'mnemos_profile_temperature',
+        'mnemos_profile_max_tokens',
+        'mnemos_profile_top_p',
+        'mnemos_profile_frequency_penalty',
+        'mnemos_profile_presence_penalty',
+        'mnemos_profile_reasoning_mode',
+        'mnemos_profile_gemini_no_think',
+        'mnemos_profile_reasoning_none',
+    ]) {
+        assert.ok(settings.includes('id="' + id + '"'), 'missing settings control: ' + id);
+    }
+});

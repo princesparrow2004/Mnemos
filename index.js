@@ -12,6 +12,9 @@
  */
 
 // ─── Imports ─────────────────────────────────────────────────────────
+import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
+import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
     fetchOllamaModels,
@@ -44,14 +47,11 @@ const LABEL_ASSISTANT = 'Assistant';
 const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // summarizeOneBatchFromTurns: nothing to summarize, not a failure
 const ABORTED_BY_USER = 'Aborted by user';
 const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Chat Completion
-// Typed into a chat message, this places the memory block there instead of the
+// Typed into a chat message (using {{mnemos}} or legacy {{summaryception}}), this places the memory block there instead of the
 // chosen position. Deliberately not registered as a SillyTavern macro: unknown
 // macros are left as typed, so the message keeps it and each prompt gets the
 // current memory (a registered macro would be baked in when the message is sent).
 const MEMORY_MACRO = '{{mnemos}}';
-const MEMORY_MACRO_RE = /\{\{\s*mnemos\s*\}\}/i;
-const MEMORY_MACRO_RE_ALL = /\{\{\s*mnemos\s*\}\}/gi;
-
 /** Summarize When modes (#25). */
 const TRIGGER = Object.freeze({
     TURNS: 'turns',                         // every N turns past Verbatim Turns
@@ -216,7 +216,14 @@ const defaultSettings = Object.freeze({
     // ─── Connection Settings ─────────────────────────────────────
     connectionSource: SOURCE.DEFAULT,     // see SOURCE in connectionutil.js
     requestTimeoutSeconds: 120,           // 0 = no limit; OpenAI Compatible: seconds without any streamed data (#50)
-    summarizerResponseLength: 0,          // 0 = use preset default; set lower if you get "max_tokens > 4096 must have stream=true" errors
+    summarizerResponseLength: 0,          // legacy Default/Profile response length
+    profileGenerationParamsEnabled: true, // isolate Connection Profile summaries from RP preset sampling
+    profileTemperature: 0.2,
+    profileMaxTokens: 600,
+    profileTopP: 1.0,
+    profileFrequencyPenalty: 0.0,
+    profilePresencePenalty: 0.0,
+    profileReasoningMode: 'auto',          // auto | none | low | medium | high | gemini-no-think
     connectionProfileId: '',              // ID of selected ST Connection Profile
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: '',
@@ -322,20 +329,7 @@ function isRetryableError(error) {
         return error.retryable;
     }
 
-    if (error?.name === 'TypeError' && error?.message?.includes('fetch')) return true;
-    const status = error?.status || error?.response?.status || error?.statusCode;
-    if (status && RETRY_CONFIG.retryableStatuses.includes(status)) return true;
-    const msg = (error?.message || error?.toString() || '').toLowerCase();
-    if (msg.includes('rate limit')) return true;
-    if (msg.includes('too many requests')) return true;
-    if (msg.includes('server error')) return true;
-    if (msg.includes('timeout')) return true;
-    if (msg.includes('econnreset')) return true;
-    if (msg.includes('econnrefused')) return true;
-    if (msg.includes('network')) return true;
-    if (msg.includes('overloaded')) return true;
-    if (msg.includes('capacity')) return true;
-    return false;
+    return classifyConnectionError(error).retryable;
 }
 
 /**
@@ -398,6 +392,8 @@ function debugVisibleTurns(chat, store) {
 
 function getSettings() {
     const { extensionSettings } = SillyTavern.getContext();
+    // Copy legacy settings only when no Mnemos namespace exists; retain the source key.
+    const migratedLegacySettings = copyLegacyNamespace(extensionSettings, 'summaryception', MODULE_NAME);
     if (!extensionSettings[MODULE_NAME]) {
         extensionSettings[MODULE_NAME] = structuredClone(defaultSettings);
     }
@@ -419,6 +415,10 @@ function getSettings() {
             extensionSettings[MODULE_NAME][key] = defaultSettings[key];
         }
     }
+    if (migratedLegacySettings) {
+        log('Migrated existing SummaryCeption settings to Mnemos; original settings were preserved.');
+        SillyTavern.getContext().saveSettingsDebounced();
+    }
     return extensionSettings[MODULE_NAME];
 }
 
@@ -427,7 +427,13 @@ function saveSettings() {
 }
 
 function getChatStore() {
-    const { chatMetadata } = SillyTavern.getContext();
+    const ctx = SillyTavern.getContext();
+    const { chatMetadata } = ctx;
+    // Copy legacy per-chat memory once; preserve the original metadata namespace.
+    if (copyLegacyNamespace(chatMetadata, 'summaryception', MODULE_NAME)) {
+        log('Migrated existing SummaryCeption chat memory to Mnemos; original metadata was preserved.');
+        Promise.resolve(ctx.saveMetadata()).catch(error => console.error(LOG_PREFIX, 'Failed to persist migrated chat metadata:', error));
+    }
     if (!chatMetadata[MODULE_NAME]) {
         chatMetadata[MODULE_NAME] = {
             layers: [],
@@ -751,7 +757,15 @@ async function repairIfBranched() {
         // Recalculate summarizedUpTo from what's still covered
         const ends = store.layers.flatMap(l => (l || []).map(sn => spanOf(sn)?.[1])).filter(Number.isInteger);
         store.summarizedUpTo = ends.length ? Math.max(...ends) : Math.min(oldSummarizedUpTo, chatLength - 1);
-        if (clipped) setTimeout(() => resummarizeStaleSnippets().then(() => { updateInjection(); updateUI(); }), 0);
+        if (clipped) {
+            const token = asyncWorkGuard.capture();
+            setTimeout(() => {
+                if (!asyncWorkGuard.isCurrent(token)) return;
+                resummarizeStaleSnippets(token).then(() => {
+                    if (asyncWorkGuard.isCurrent(token)) { updateInjection(); updateUI(); }
+                }).catch(err => { if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Branch repair regeneration failed:', err?.message || err); });
+            }, 0);
+        }
 
         // Trim ghostedIndices to only include valid indices
         if (store.ghostedIndices) {
@@ -1130,11 +1144,11 @@ function isPinned(m) {
 }
 
 function hasMemoryMacro(m) {
-    return typeof m?.mes === 'string' && MEMORY_MACRO_RE.test(m.mes);
+    return hasMemoryMacroText(m?.mes);
 }
 
 function stripMemoryMacro(text) {
-    return String(text ?? '').replace(MEMORY_MACRO_RE_ALL, '');
+    return stripMemoryMacroText(text);
 }
 
 /** A message the user can see in the prompt holds {{mnemos}}: the memory goes there. */
@@ -1742,37 +1756,40 @@ async function checkLeafFingerprints() {
     return { changed, deeperChanged, keptEdited };
 }
 
-async function onMessageEdited() {
-    if (!getSettings().enabled) return;
+async function onMessageEdited(workToken = asyncWorkGuard.capture()) {
+    if (!getSettings().enabled || !asyncWorkGuard.isCurrent(workToken)) return;
     try {
         if (await unghostMacroMessages()) {
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
             try { await SillyTavern.getContext().saveChat?.(); } catch (e) { log('Could not save chat:', e); }
         }
         refreshPinButtons();
         updateInjection();
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
         const r = await checkLeafFingerprints();
-        if (!r || (!r.changed && !r.deeperChanged)) return;
+        if (!asyncWorkGuard.isCurrent(workToken) || !r || (!r.changed && !r.deeperChanged)) return;
         deletionTally = deletionTally || { removed: 0, deep: 0, deeperChanged: 0, edited: 0, keptEdited: 0 };
         deletionTally.edited = (deletionTally.edited || 0) + r.changed;
         deletionTally.keptEdited = (deletionTally.keptEdited || 0) + r.keptEdited;
         deletionTally.deeperChanged += r.deeperChanged;
         updateUI();
-        clearTimeout(deletionTimer);
-        deletionTimer = setTimeout(finishDeletionRepair, TUNING.deletionSettleDelay);
+        scheduleDeletionRepair();
     } catch (e) {
         console.error(LOG_PREFIX, 'Edit check failed:', e);
     }
 }
 
 /** Re-summarize active leaf snippets (any layer) flagged stale, in place. */
-async function resummarizeStaleSnippets() {
+async function resummarizeStaleSnippets(token = asyncWorkGuard.capture()) {
     const s = getSettings();
-    if (!s.enabled || s.pauseSummarization || isSummarizing) return 0;
+    if (!s.enabled || s.pauseSummarization || isSummarizing || !asyncWorkGuard.isCurrent(token)) return 0;
     const store = getChatStore();
     const { chat } = SillyTavern.getContext();
     let done = 0;
     for (const sn of activeStaleLeaves(store)) {
-        const ok = await resummarizeSnippet(sn, chat, store);
+        if (!asyncWorkGuard.isCurrent(token)) return done;
+        const ok = await resummarizeSnippet(sn, chat, store, token);
+        if (!asyncWorkGuard.isCurrent(token)) return done;
         if (!ok) break;
         done++;
     }
@@ -1835,7 +1852,7 @@ function countEditedToRebuild(store, sn) {
 }
 
 /** Regenerate one snippet's text from its turn range. Returns true on success. */
-async function resummarizeSnippet(sn, chat, store) {
+async function resummarizeSnippet(sn, chat, store, workToken = asyncWorkGuard.capture()) {
     const [rangeStart, rangeEnd] = sn.turnRange;
     const storyTxt = buildPassageFromRange(chat, rangeStart, rangeEnd);
     if (!storyTxt.trim()) {
@@ -1850,6 +1867,7 @@ async function resummarizeSnippet(sn, chat, store) {
     isSummarizing = true;
     try {
         const text = await callSummarizer(storyTxt, contextStr);
+        if (!asyncWorkGuard.isCurrent(workToken)) return false;
         if (!text) return false;
         sn.text = text;
         sn.timestamp = Date.now();
@@ -1868,26 +1886,36 @@ async function resummarizeSnippet(sn, chat, store) {
 // every deletion but the toast and any re-summarizing wait until it settles.
 let deletionTally = null;
 let deletionTimer = null;
+function scheduleDeletionRepair() {
+    clearTimeout(deletionTimer);
+    const token = asyncWorkGuard.capture();
+    deletionTimer = setTimeout(() => {
+        if (!asyncWorkGuard.isCurrent(token)) return;
+        finishDeletionRepair(token).catch(err => {
+            if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Delayed deletion repair failed:', err?.message || err);
+        });
+    }, TUNING.deletionSettleDelay);
+}
 
-async function onChatMutated() {
-    if (!getSettings().enabled) { snapshotChat(); return; }
+async function onChatMutated(workToken = asyncWorkGuard.capture()) {
+    if (!getSettings().enabled || !asyncWorkGuard.isCurrent(workToken)) { if (!getSettings().enabled) snapshotChat(); return; }
     try {
         const result = await reconcileChatIndices();
-        if (!result) return;
+        if (!asyncWorkGuard.isCurrent(workToken) || !result) return;
         deletionTally = deletionTally || { removed: 0, deep: 0, deeperChanged: 0 };
         deletionTally.removed += result.removed;
         deletionTally.deep += result.deep;
         deletionTally.deeperChanged += result.deeperChanged;
         updateInjection();
         updateUI();
-        clearTimeout(deletionTimer);
-        deletionTimer = setTimeout(finishDeletionRepair, TUNING.deletionSettleDelay);
+        scheduleDeletionRepair();
     } catch (e) {
         console.error(LOG_PREFIX, 'Deletion reconcile failed:', e);
     }
 }
 
-async function finishDeletionRepair() {
+async function finishDeletionRepair(workToken = asyncWorkGuard.capture()) {
+    if (!asyncWorkGuard.isCurrent(workToken)) return;
     const tally = deletionTally || { removed: 0, deep: 0, deeperChanged: 0 };
     deletionTally = null;
     const stale = activeStaleLeaves(getChatStore()).length;
@@ -1903,10 +1931,9 @@ async function finishDeletionRepair() {
     if (parts.length) {
         routineToast('info', `Messages ${what} — ${parts.join('; ')}.`, TOAST_TITLE, { timeOut: TUNING.toastLong });
     }
-    if (stale) {
-        await resummarizeStaleSnippets();
-        updateInjection();
-        updateUI();
+    if (stale && asyncWorkGuard.isCurrent(workToken)) {
+        await resummarizeStaleSnippets(workToken);
+        if (asyncWorkGuard.isCurrent(workToken)) { updateInjection(); updateUI(); }
     }
 }
 
@@ -2076,7 +2103,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
                 lastError = err;
                 trace(`  Caught error on attempt ${attempt}:`, {
                     name: err?.name,
-                    message: err?.message,
+                    message: redactCredentials(err?.message, [s.openaiKey]),
                     retryable: err?.retryable,
                 });
 
@@ -2088,7 +2115,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
 
                 if (!isRetryableError(err)) {
                     trace('  ERROR IS NON-RETRYABLE, BREAKING');
-                    console.error(LOG_PREFIX, 'Non-retryable error:', err);
+                    console.error(LOG_PREFIX, 'Non-retryable error:', redactCredentials(err?.message || err, [s.openaiKey]));
                     break;
                 }
 
@@ -2112,7 +2139,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
                 const delaySec = (delay / 1000).toFixed(1);
                 const status = err instanceof SummarizerTimeout ? 'timed out' : (err?.status || err?.response?.status || '?');
 
-                console.warn(LOG_PREFIX, `Attempt ${attempt + 1} failed (${status}). Retrying in ${delaySec}s...`, err.message || err);
+                console.warn(LOG_PREFIX, `Attempt ${attempt + 1} failed (${status}). Retrying in ${delaySec}s...`, redactCredentials(err?.message || err, [s.openaiKey]));
 
                 routineToast('warning',
                     `API error (${status}). Retrying in ${delaySec}s... (${attempt + 1}/${RETRY_CONFIG.maxRetries})`,
@@ -2120,13 +2147,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
                     { timeOut: delay }
                 );
 
-                await new Promise((resolve) => {
-                    const timer = setTimeout(resolve, delay);
-                    signal.addEventListener('abort', () => {
-                        clearTimeout(timer);
-                        resolve();
-                    });
-                });
+                await waitForRetry(delay, signal);
             }
         }
 
@@ -2136,7 +2157,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
         const failedHow = retriesUsed > 0
             ? `after ${retriesUsed} ${retriesUsed === 1 ? 'retry' : 'retries'}`
             : `(not retryable${lastError?.message ? `: ${lastError.message}` : ''})`;
-        console.error(LOG_PREFIX, `Summarization failed ${failedHow}:`, lastError);
+        console.error(LOG_PREFIX, `Summarization failed ${failedHow}:`, redactCredentials(lastError?.message || lastError, [s.openaiKey]));
         const timedOut = lastError instanceof SummarizerTimeout ? ` ${lastError.message}` : '';
         toastr.error(
             `Summarization failed ${lastError instanceof SummarizerTimeout && retriesUsed === 0 ? '(timed out)' : failedHow}${status ? ` (${status})` : ''}. Batch skipped — will retry on next trigger.${timedOut}`,
@@ -2176,6 +2197,8 @@ function currentChatId() {
     try { return SillyTavern.getContext().getCurrentChatId?.() ?? null; } catch { return null; }
 }
 
+const asyncWorkGuard = createAsyncWorkGuard({ getChatId: currentChatId, isEnabled: () => !!getSettings().enabled });
+
 function triggerMode() {
     const m = getSettings().triggerMode;
     return TRIGGER_MODES.includes(m) ? m : TRIGGER.TURNS;
@@ -2194,7 +2217,10 @@ function inPrompt(m) {
 async function countTokens(text) {
     const str = String(text ?? '');
     if (!str) return 0;
-    const key = `${str.length}:${hashText(str)}`;
+    const ctx = SillyTavern.getContext();
+    const tokenizerIdentity = ctx.getTokenizerModel?.() || ctx.tokenizer || ctx.mainApi || 'st-default';
+    const modelIdentity = ctx.getCurrentModel?.() || ctx.model || ctx.mainApi || 'st-default';
+    const key = textTokenCacheKey(str, tokenizerIdentity, modelIdentity);
     if (tokenCache.has(key)) return tokenCache.get(key);
     let n;
     try {
@@ -2320,13 +2346,14 @@ function onGenerationStartedMeasure(type, _params, dryRun) {
 async function recordPromptMeasure(count) {
     const pending = measurePending;
     measurePending = null;
-    if (!pending || pending.chatId !== currentChatId()) return;
+    const measureToken = asyncWorkGuard.capture();
+    if (!pending || pending.chatId !== currentChatId() || !asyncWorkGuard.isCurrent(measureToken)) return;
     const { chat } = SillyTavern.getContext();
     const chatLen = chat.length;
     const nonSystem = chat.filter(inPrompt).length;
     // SillyTavern records how many chat messages fit right after this event.
     setTimeout(() => {
-        if (!promptMeasure || promptMeasure.chatLen !== chatLen) return;
+        if (!asyncWorkGuard.isCurrent(measureToken) || !promptMeasure || promptMeasure.chatLen !== chatLen) return;
         const id = Number(SillyTavern.getContext().chatMetadata?.lastInContextMessageId);
         if (Number.isFinite(id)) promptMeasure.dropped = Math.max(0, nonSystem - (chatLen - id));
     }, 0);
@@ -2337,8 +2364,10 @@ async function recordPromptMeasure(count) {
         // A continue's prompt already holds the start of the message being continued.
         if (measure.type === 'continue' && chat[chatLen - 1] && inPrompt(chat[chatLen - 1])) measure.partialTokens = await messageTokens(chat[chatLen - 1]);
         measure.tokens = await count();
+        if (!asyncWorkGuard.isCurrent(measureToken)) { measure.stale = true; return; }
         measure.counted = true;
         await recordPromptGrowth(prev, measure, chat);
+        if (!asyncWorkGuard.isCurrent(measureToken)) measure.stale = true;
     })().catch(err => {
         measure.stale = true;   // no usable size: predict nothing rather than predict from 0
         log('Prompt measurement failed:', err?.message || err);
@@ -2400,15 +2429,34 @@ async function recordPromptGrowth(prev, measure, chat) {
 
 async function predictContext(chat) {
     const budget = getPromptBudget();
+    if (!budget) return null;
+
     const m = promptMeasure;
-    if (!budget || !m || m.chatId !== currentChatId() || m.stale) return null;
-    if (!m.counted) await m.ready;   // a reply can arrive while its prompt is still being counted
-    const added = await addedSinceMeasure(m, chat, chat.length);
+    const usableMeasurement = m && m.chatId === currentChatId() && !m.stale;
     let userEst = 0, seen = 0;
     for (let i = chat.length - 1; i >= 0 && seen < TUNING.recentUserMessages; i--) {
         if (chat[i]?.is_user && inPrompt(chat[i])) { userEst = Math.max(userEst, await messageTokens(chat[i])); seen++; }
     }
     userEst = Math.max(userEst, TUNING.minUserMessageTokens);
+
+    // Older ST builds, unsupported prompt paths, or a stale post-summary measurement
+    // may leave no usable prompt measurement. Do not silently disable the default
+    // Cache Maximizer in that case: estimate the visible chat and reserve headroom
+    // for system prompts, World Info, and other content outside the chat transcript.
+    if (!usableMeasurement) {
+        let chatTokens = 0;
+        for (const message of chat) if (inPrompt(message)) chatTokens += await messageTokens(message);
+        return { ...budget, ...estimateContextOverflow({
+            chatTokens,
+            budget: budget.budget,
+            nextUserTokens: userEst,
+            reserveRatio: 0.2,
+            slackRatio: TUNING.contextSlackRatio,
+        }) };
+    }
+
+    if (!m.counted) await m.ready;   // a reply can arrive while its prompt is still being counted
+    const added = await addedSinceMeasure(m, chat, chat.length);
     const slack = Math.ceil(budget.budget * TUNING.contextSlackRatio);
     const growth = promptGrowth.chatId === m.chatId && promptGrowth.recent.length ? Math.max(...promptGrowth.recent) : 0;
     const next = m.tokens + added + userEst + slack + growth;
@@ -2516,9 +2564,14 @@ async function pacingStatus() {
 }
 
 function updateContextReadout() {
+    if (!getSettings().enabled) { $('#sc_context_readout').text('').hide(); return; }
+    const token = asyncWorkGuard.capture();
     pacingStatus().then(t => {
+        if (!asyncWorkGuard.isCurrent(token)) return;
         $('#sc_context_readout').text(t).toggle(!!t);
-    }).catch(() => {});
+    }).catch(err => {
+        if (asyncWorkGuard.isCurrent(token)) log('Pacing readout failed:', err?.message || err);
+    });
 }
 
 function refreshPacingModeUI() {
@@ -2534,9 +2587,7 @@ function refreshPacingModeUI() {
 
 async function maybeSummarizeTurns() {
     const s = getSettings();
-    if (!s.enabled) return;
-    if (s.pauseSummarization) return;
-    if (isSummarizing) return;
+    if (!canRunAutomaticSummarization({ enabled: s.enabled, paused: s.pauseSummarization, isSummarizing })) return;
 
     const { chat } = SillyTavern.getContext();
     const store = getChatStore();
@@ -3121,16 +3172,9 @@ async function maybePromoteLayer(layerIndex) {
 function assembleSummaryBlock() {
     const s = getSettings();
     const store = getChatStore();
-
     if (!store.layers || store.layers.every(l => !l || l.length === 0)) return '';
-
-    // Deepest (oldest) first, as before; ordered by coverage so snippets put
-    // back by un-merging still read chronologically.
-    const snippets = orderedActiveSnippets(store).map(sn => sn.text);
-
-    if (snippets.length === 0) return '';
-
-    return s.injectionTemplate.replace('{{summary}}', snippets.map((text, i) => `  ${i + 1}. ${text}`).join('\n'));
+    // Keep ordering deterministic; appending a leaf keeps the prior serialized prefix intact.
+    return formatSummaryBlock(orderedActiveSnippets(store), s.injectionTemplate);
 }
 
 // ─── Injection via setExtensionPrompt ────────────────────────────────
@@ -3152,16 +3196,9 @@ const INJECTION_ROLES = Object.freeze({
 /** Resolve the user's placement settings into setExtensionPrompt arguments. */
 function getInjectionPlacement() {
     const s = getSettings();
-    const position = INJECTION_POSITIONS[s.injectionPosition] ?? INJECTION_POSITIONS[defaultSettings.injectionPosition];
-    const rawDepth = parseInt(s.injectionDepth, 10);
-    const depth = s.injectionPosition === 'chat_top'
-        ? TUNING.injectionTopDepth
-        : Number.isFinite(rawDepth)
-            ? Math.min(Math.max(rawDepth, 0), TUNING.injectionDepthMax)
-            : defaultSettings.injectionDepth;
-    const role = INJECTION_ROLES[s.injectionRole] ?? INJECTION_ROLES[defaultSettings.injectionRole];
-    const scan = !!s.injectionScan;
-    return { position, depth, role, scan };
+    return resolveInjectionPlacement(s, INJECTION_POSITIONS, INJECTION_ROLES, defaultSettings, {
+        topDepth: TUNING.injectionTopDepth, maxDepth: TUNING.injectionDepthMax,
+    });
 }
 
 let _lastInjected = '';
@@ -3232,15 +3269,8 @@ function promptIndices(promptChat, chat) {
 
 /** Fill {{mnemos}} in the first prompt message holding it; drop it from any others. */
 function fillMemoryMacro(promptChat, block) {
-    let placed = false;
-    for (let i = 0; i < promptChat.length; i++) {
-        const m = promptChat[i];
-        if (!hasMemoryMacro(m)) continue;
-        const text = placed ? stripMemoryMacro(m.mes) : m.mes.replace(MEMORY_MACRO_RE, () => block.trim()).replace(MEMORY_MACRO_RE_ALL, '');
-        placed = true;
-        if (text.trim()) promptChat[i] = { ...m, mes: text };
-        else { promptChat.splice(i, 1); i--; }   // the macro alone, and no memory yet
-    }
+    const replaced = replaceMemoryMacros(promptChat, block);
+    promptChat.splice(0, promptChat.length, ...replaced);
 }
 
 /**
@@ -3330,12 +3360,13 @@ let summarizeTimer = null;
  */
 function scheduleSummarization() {
     clearTimeout(summarizeTimer);
+    const workToken = asyncWorkGuard.capture();
     const delayMs = Math.max(TUNING.messageReceivedDelay, (Number(getSettings().summarizeDelaySeconds) || 0) * 1000);
     let idleSince = null;
 
     const tick = async () => {
         summarizeTimer = null;
-        if (!getSettings().enabled) return;
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
         if (isGenerationBusy()) {
             idleSince = null;
             summarizeTimer = setTimeout(tick, TUNING.generationIdlePoll);
@@ -3347,12 +3378,19 @@ function scheduleSummarization() {
             summarizeTimer = setTimeout(tick, settleLeft);
             return;
         }
-        await onChatMutated();   // catch any deletion we missed before summarizing
-        await maybeSummarizeTurns();
-        await resummarizeStaleSnippets();   // any left over from an earlier deletion
-        snapshotChat();
-        updateInjection();
-        updateUI();
+        try {
+            await onChatMutated(workToken);   // catch any deletion we missed before summarizing
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
+            await maybeSummarizeTurns();
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
+            await resummarizeStaleSnippets(workToken);
+            if (!asyncWorkGuard.isCurrent(workToken)) return;
+            snapshotChat();
+            updateInjection();
+            updateUI();
+        } catch (err) {
+            if (asyncWorkGuard.isCurrent(workToken)) console.error(LOG_PREFIX, 'Scheduled summarization failed:', err?.message || err);
+        }
     };
 
     if (delayMs > TUNING.messageReceivedDelay) log(`Summarization check in ${delayMs / 1000}s`);
@@ -3375,14 +3413,40 @@ function onMessageReceived(messageIndex) {
 
 function onChatChanged() {
     log('Chat changed.');
+    asyncWorkGuard.invalidate();
+    if (isSummarizing || currentAbortController) abortSummarization();
+    measurePending = null;
+    promptMeasure = null;
+    promptGrowth = { chatId: null, recent: [] };
+    drainTarget = null;
+    deletionTally = null;
+    clearTimeout(summarizeTimer);
+    summarizeTimer = null;
+    clearTimeout(deletionTimer);
+    deletionTimer = null;
+    const workToken = asyncWorkGuard.capture();
     catchupDismissed = false;
+    if (!getSettings().enabled) {
+        snapshotChat();
+        updateInjection();
+        updateUI();
+        return;
+    }
     setTimeout(async () => {
-        await onChatMutated();   // same chat reloaded after an edit → remap; otherwise just snapshots
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
+        try {
+        await onChatMutated(workToken);
+        if (!asyncWorkGuard.isCurrent(workToken)) return;   // same chat reloaded after an edit → remap; otherwise just snapshots
         await repairIfBranched();
-        await onMessageEdited();   // edits made while away (or before 6.4: baseline only)
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
+        await onMessageEdited(workToken);
+        if (!asyncWorkGuard.isCurrent(workToken)) return;   // edits made while away (or before 6.4: baseline only)
         refreshPinButtons();
         updateInjection();
         updateUI();
+        } catch (err) {
+            if (asyncWorkGuard.isCurrent(workToken)) console.error(LOG_PREFIX, 'Chat-change repair failed:', err?.message || err);
+        }
     }, TUNING.chatChangedDelay);
 }
 
@@ -3854,8 +3918,19 @@ function escapeHtml(text) {
 function bindUIEvents() {
     $(document).on('change', '#sc_enabled', function () {
         getSettings().enabled = $(this).prop('checked');
+        asyncWorkGuard.invalidate();
+        if (!getSettings().enabled) {
+            clearTimeout(summarizeTimer);
+            summarizeTimer = null;
+            clearTimeout(deletionTimer);
+            deletionTimer = null;
+            deletionTally = null;
+            abortSummarization();
+            snapshotChat();
+        }
         saveSettings();
         updateInjection();
+        updateContextReadout();
     });
 
     $(document).on('change', '#sc_quiet_notifications', function () {
@@ -3876,10 +3951,11 @@ function bindUIEvents() {
             );
         } else {
             toastr.info(
-                'Summarization resumed. Will process new turns automatically.',
+                'Summarization resumed. Checking the current chat for pending turns.',
                 TOAST_TITLE,
                 { timeOut: TUNING.toastMedium }
             );
+            scheduleSummarization();
         }
     });
 
@@ -4549,6 +4625,59 @@ function initConnectionUI() {
         });
     }
 
+    // ── Dedicated Connection Profile generation parameters ──
+    const profileGenerationEnabled = document.getElementById('mnemos_profile_generation_enabled');
+    const profileGenerationFields = [
+        ['mnemos_profile_temperature', 'profileTemperature', 0.2],
+        ['mnemos_profile_max_tokens', 'profileMaxTokens', 600],
+        ['mnemos_profile_top_p', 'profileTopP', 1.0],
+        ['mnemos_profile_frequency_penalty', 'profileFrequencyPenalty', 0.0],
+        ['mnemos_profile_presence_penalty', 'profilePresencePenalty', 0.0],
+    ];
+    if (profileGenerationEnabled) {
+        profileGenerationEnabled.checked = s().profileGenerationParamsEnabled !== false;
+        profileGenerationEnabled.addEventListener('change', () => {
+            s().profileGenerationParamsEnabled = profileGenerationEnabled.checked;
+            save();
+            updateProfileGenerationUI();
+            updateConnectionSubPanels(s().connectionSource || SOURCE.DEFAULT);
+        });
+    }
+    for (const [id, key, fallback] of profileGenerationFields) {
+        const input = document.getElementById(id);
+        if (!input) continue;
+        input.value = s()[key] ?? fallback;
+        input.addEventListener('input', () => {
+            const value = Number(input.value);
+            if (Number.isFinite(value)) s()[key] = value;
+            else delete s()[key];
+            save();
+        });
+    }
+    const profileReasoningMode = document.getElementById('mnemos_profile_reasoning_mode');
+    if (profileReasoningMode) {
+        profileReasoningMode.value = s().profileReasoningMode || 'auto';
+        profileReasoningMode.addEventListener('change', () => {
+            s().profileReasoningMode = profileReasoningMode.value;
+            save();
+        });
+    }
+    for (const [id, mode] of [
+        ['mnemos_profile_gemini_no_think', 'gemini-no-think'],
+        ['mnemos_profile_reasoning_none', 'reasoning-none'],
+    ]) {
+        const button = document.getElementById(id);
+        if (!button) continue;
+        button.addEventListener('click', () => {
+            const next = applyProfileQuickMode(s(), mode);
+            s().profileReasoningMode = next.profileReasoningMode;
+            if (profileReasoningMode) profileReasoningMode.value = next.profileReasoningMode;
+            save();
+            updateProfileGenerationUI();
+        });
+    }
+    updateProfileGenerationUI();
+
     // ── Ollama URL ──
     const ollamaUrl = document.getElementById('mnemos_ollama_url');
     if (ollamaUrl) {
@@ -4644,10 +4773,23 @@ function updateConnectionSubPanels(source) {
         panels[source].style.display = 'block';
     }
 
-    // Response length applies to the Default and Connection Profile sources (see sendSummarizerRequest)
+    // Legacy response length remains available for Default and when profile isolation is disabled.
     const responseLengthRow = document.getElementById('sc_response_length_row');
     if (responseLengthRow) {
-        responseLengthRow.style.display = (source === SOURCE.DEFAULT || source === SOURCE.PROFILE) ? '' : 'none';
+        const profileUsesDedicated = source === SOURCE.PROFILE
+            && getSettings().profileGenerationParamsEnabled !== false;
+        responseLengthRow.style.display = (source === SOURCE.DEFAULT || (source === SOURCE.PROFILE && !profileUsesDedicated)) ? '' : 'none';
+    }
+    updateProfileGenerationUI();
+}
+
+function updateProfileGenerationUI() {
+    const enabled = document.getElementById('mnemos_profile_generation_enabled')?.checked
+        ?? (getSettings().profileGenerationParamsEnabled !== false);
+    const fields = document.getElementById('mnemos_profile_generation_fields');
+    if (fields) {
+        fields.style.opacity = enabled ? '1' : '0.5';
+        fields.querySelectorAll('input, select, button').forEach(control => { control.disabled = !enabled; });
     }
 }
 
@@ -4825,10 +4967,17 @@ async function fetchProfilesFallback(selectElement, currentValue) {
 
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
-    eventSource.on(event_types.MESSAGE_DELETED, onChatMutated);
-    eventSource.on(event_types.MESSAGE_SENT, onChatMutated);   // also catches inserted messages
+    for (const ev of [event_types.MESSAGE_DELETED, event_types.MESSAGE_SENT]) {
+        if (ev) eventSource.on(ev, () => onChatMutated().catch(err => console.error(LOG_PREFIX, 'Chat mutation handler failed:', err?.message || err)));
+    } // MESSAGE_SENT also catches inserted messages
     for (const ev of [event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_SWIPED]) {
-        if (ev) eventSource.on(ev, () => setTimeout(onMessageEdited, 0));
+        if (ev) eventSource.on(ev, () => {
+            const token = asyncWorkGuard.capture();
+            setTimeout(() => {
+                if (!asyncWorkGuard.isCurrent(token)) return;
+                onMessageEdited(token).catch(err => { if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Delayed edit check failed:', err?.message || err); });
+            }, 0);
+        });
     }
     for (const ev of [event_types.CHARACTER_MESSAGE_RENDERED, event_types.USER_MESSAGE_RENDERED]) {
         if (ev) eventSource.on(ev, () => refreshPinButtons());
@@ -4845,6 +4994,6 @@ async function fetchProfilesFallback(selectElement, currentValue) {
         snapshotChat();
         updateInjection();
         updateUI();
-        console.log(LOG_PREFIX, 'v6.7.0 loaded. Connection Settings available');
+        console.log(LOG_PREFIX, `v${MNEMOS_VERSION} loaded. Connection Settings available`);
     });
 })();

@@ -1,3 +1,5 @@
+import { buildOpenAIEndpoint, buildProfileGenerationConfig, classifyConnectionError, redactCredentials } from './runtime-helpers.mjs';
+
 /**
  * Mnemos Connection Utility
  *
@@ -29,10 +31,6 @@ const LLM_DEFAULTS = Object.freeze({
     openaiTemperature:    0.8,    // Slightly creative for narrative flow
     testMaxTokens:        100,    // Small ceiling for the "Test Connection" probe
     testPreviewLength:    100,    // Characters of response shown in test result toast
-    logPreviewLength:     500,    // Characters of an unexpected response logged to the console
-    profileMaxTokens:     4096,   // Connection Profile response limit when Summarizer Response Length is 0.
-                                  // Requests are not streamed, and some providers reject non-streamed
-                                  // requests with max_tokens > 4096 (see issue #6).
 });
 
 // ─── Custom Error Class ──────────────────────────────────────────────
@@ -113,7 +111,7 @@ async function fetchWithProxyFallback(targetUrl, init = {}) {
         proxyProblem = 'the CORS proxy is disabled (enableCorsProxy: false in config.yaml)';
     } catch (proxyError) {
         if (proxyError?.name === 'AbortError') throw proxyError;
-        proxyProblem = proxyError.message;
+        proxyProblem = redactCredentials(proxyError.message);
     }
 
     console.warn(`${MODULE_NAME} CORS proxy unavailable (${proxyProblem}), trying a direct request.`);
@@ -123,7 +121,7 @@ async function fetchWithProxyFallback(targetUrl, init = {}) {
     } catch (directError) {
         if (directError?.name === 'AbortError') throw directError;
         throw new ProxyFallbackError(
-            `Proxy: ${proxyProblem}. Direct request: ${directError.message}`,
+            `Proxy: ${proxyProblem}. Direct request: ${redactCredentials(directError.message)}`,
             { proxyDisabled },
         );
     }
@@ -172,7 +170,7 @@ export async function sendSummarizerRequest(settings, systemPrompt, userPrompt, 
 
     switch (source) {
         case SOURCE.PROFILE:
-            return await sendViaProfile(settings.connectionProfileId, systemPrompt, userPrompt, settings.summarizerResponseLength, signal);
+            return await sendViaProfile(settings, systemPrompt, userPrompt, signal);
         case SOURCE.OLLAMA:
             return await sendViaOllama(settings.ollamaUrl, settings.ollamaModel, systemPrompt, userPrompt, signal);
         case SOURCE.OPENAI:
@@ -254,7 +252,8 @@ async function sendViaDefault(systemPrompt, userPrompt, responseLength) {
  * the second argument causes the entire object to be stuffed into the message
  * content field, resulting in "Invalid input" / validation errors from the API.
  */
-async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLength = 0, signal = null) {
+async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null) {
+    const profileId = settings.connectionProfileId;
     if (!profileId) {
         throw new ConnectionError(
             'No Connection Profile selected. Please select one in Mnemos settings.',
@@ -287,21 +286,26 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         // The third argument is the response token limit and is sent as max_tokens.
         // Passing an options object there sent `max_tokens: {...}`, which strict
         // backends (LM Studio, koboldcpp) reject (issues #31, #49).
-        // `custom` is left at ST's defaults: the profile's preset supplies sampling
-        // settings, and text-completion profiles need their instruct template.
+        // Keep the profile preset and instruct template for formatting/stops; the final
+        // overridePayload replaces its generation controls with Mnemos-owned values.
         const messages = [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
         ];
 
-        const requested = parseInt(responseLength, 10);
-        const maxTokens = Number.isFinite(requested) && requested > 0 ? requested : LLM_DEFAULTS.profileMaxTokens;
+        const { maxTokens, overridePayload } = buildProfileGenerationConfig(settings);
 
-        // Only the signal is set; ST merges it with its default request params.
-        const raw = await service.sendRequest(profileId, messages, maxTokens, signal ? { signal } : undefined);
+        // Preserve profile routing, credentials, model, and prompt/instruct formatting,
+        // while applying Mnemos generation fields after the profile preset is built.
+        const raw = await service.sendRequest(
+            profileId,
+            messages,
+            maxTokens,
+            { ...(signal ? { signal } : {}), includePreset: true, includeInstruct: true },
+            overridePayload,
+        );
 
-        // Debug: log what we actually got back
-        console.log(MODULE_NAME, 'Profile sendRequest returned:', typeof raw, raw);
+        // Never log or expose raw provider responses; they may contain private chat content or metadata.
 
         // Handle various possible return types
         let result;
@@ -316,12 +320,9 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         } else if (raw?.data) {
             result = typeof raw.data === 'string' ? raw.data : JSON.stringify(raw.data);
         } else if (raw && typeof raw === 'object') {
-            const str = JSON.stringify(raw);
-            console.warn(MODULE_NAME, 'Unexpected return type from sendRequest:', str.substring(0, LLM_DEFAULTS.logPreviewLength));
             throw new ConnectionError(
-                `Connection Profile returned unexpected type: ${typeof raw}. ` +
-                `Preview: ${str.substring(0, 200)}. ` +
-                `Please report this on the Mnemos GitHub.`,
+                `Connection Profile returned an unexpected object response. ` +
+                `Please report the response shape on the Mnemos GitHub without sharing private chat content.`,
                 { retryable: false }
             );
         } else {
@@ -343,19 +344,17 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
     } catch (error) {
         if (error instanceof ConnectionError) throw error;
 
-        const msg = error?.message || String(error);
-        const status = error?.status || error?.response?.status;
+        const classification = classifyConnectionError(error);
+        const status = classification.status;
 
-        if (status === 401 || msg.includes('401') || msg.toLowerCase().includes('unauthorized')) {
+        if (classification.kind === 'auth') {
             throw new ConnectionError(
-                `Connection Profile auth failed (401). This is likely the API key switching bug ` +
-                `(ST Issue #5348). Update SillyTavern to staging (March 30, 2026+) to fix this. ` +
-                `Original error: ${msg}`,
+                `Connection Profile authentication failed (${status}). Check the selected profile credentials and SillyTavern version.`,
                 { retryable: false, status: 401 }
             );
         }
 
-        if (msg.includes('not found') || msg.includes('profile')) {
+        if (classification.kind === 'not_found') {
             throw new ConnectionError(
                 `Connection Profile "${profileId}" not found. It may have been deleted. ` +
                 `Please re-select a profile in Mnemos settings.`,
@@ -364,8 +363,8 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         }
 
         throw new ConnectionError(
-            `Connection Profile request failed: ${msg}`,
-            { retryable: true, status: status }
+            `Connection Profile request failed${status ? ` (${status})` : ''}. Check the connection profile and server logs.`,
+            { retryable: classification.retryable, status: status }
         );
     }
 }
@@ -412,17 +411,16 @@ async function sendViaOllama(url, model, systemPrompt, userPrompt, signal = null
     } catch (error) {
         if (error?.name === 'AbortError') throw error;
         throw new ConnectionError(
-            `Failed to connect to Ollama at ${baseUrl}. ` +
-            `Set enableCorsProxy: true in config.yaml, or OLLAMA_ORIGINS=* on your Ollama instance. ${error.message}`,
+            `Failed to connect to Ollama at ${redactCredentials(baseUrl)}. Check CORS proxy and Ollama connectivity.`,
             { retryable: !error.proxyDisabled }
         );
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => 'Unknown error');
+        await response.text().catch(() => '');
         throw new ConnectionError(
-            `Ollama request failed (${response.status}): ${errorText}`,
-                                  { retryable: response.status >= 500, status: response.status }
+            `Ollama request failed (${response.status}). Check the Ollama server logs.`,
+                                  { retryable: classifyConnectionError({ status: response.status }).retryable, status: response.status }
         );
     }
 
@@ -459,14 +457,13 @@ export async function fetchOllamaModels(url) {
         });
     } catch (error) {
         throw new Error(
-            `Failed to connect to Ollama at ${baseUrl}. ` +
-            `Set enableCorsProxy: true in config.yaml, or OLLAMA_ORIGINS=* on your Ollama instance. ${error.message}`
+            `Failed to connect to Ollama at ${redactCredentials(baseUrl)}. Check CORS proxy and Ollama connectivity.`
         );
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => 'Unknown error');
-        throw new Error(`Failed to fetch Ollama models (${response.status}): ${errorText}`);
+        await response.text().catch(() => '');
+        throw new Error(`Failed to fetch Ollama models (${response.status}). Check the Ollama server logs.`);
     }
 
     const data = await response.json();
@@ -502,17 +499,10 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
         );
     }
 
-    const baseUrl = url.replace(/\/+$/, '');
-
-    // Build the endpoint URL
-    let endpoint = baseUrl;
-    if (!endpoint.endsWith('/chat/completions')) {
-        if (endpoint.endsWith('/v1')) {
-            endpoint += '/chat/completions';
-        } else if (!endpoint.includes('/chat/completions')) {
-            endpoint += '/v1/chat/completions';
-        }
-    }
+    let endpoint;
+    try { endpoint = buildOpenAIEndpoint(url); }
+    catch (error) { throw new ConnectionError(error.message, { retryable: false }); }
+    const baseUrl = redactCredentials(url, [apiKey]);
 
 
     const headers = {
@@ -556,14 +546,14 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
     } catch (error) {
         if (error?.name === 'AbortError') throw error;
         throw new ConnectionError(
-            `Failed to connect to ${baseUrl}. ` +
-            `Set enableCorsProxy: true in config.yaml, unless the endpoint allows browser requests (CORS). ${error.message}`,
+            `Failed to connect to ${baseUrl}. Check the endpoint and CORS proxy configuration.`,
             { retryable: !error.proxyDisabled }
         );
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => 'Unknown error');
+        await response.text().catch(() => '');
+        const classification = classifyConnectionError({ status: response.status });
         if (response.status === 401) {
             throw new ConnectionError(
                 'OpenAI Compatible endpoint returned 401 Unauthorized. Check your API key.',
@@ -572,13 +562,13 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
         }
         if (response.status === 403) {
             throw new ConnectionError(
-                `OpenAI Compatible endpoint returned 403 Forbidden: ${errorText}`,
+                'OpenAI Compatible endpoint returned 403 Forbidden. Check endpoint permissions.',
                 { retryable: false, status: 403 }
             );
         }
         throw new ConnectionError(
-            `OpenAI Compatible request failed (${response.status}): ${errorText}`,
-                                  { retryable: response.status >= 500 || response.status === 429, status: response.status }
+            `OpenAI Compatible request failed (${response.status}). Check the endpoint configuration and provider status.`,
+                                  { retryable: classification.retryable, status: response.status }
         );
     }
 
@@ -687,7 +677,7 @@ export function populateProfileDropdown(selectElement, currentValue) {
         console.warn(`${MODULE_NAME} handleDropdown not available.`);
         return false;
     } catch (error) {
-        console.error(`${MODULE_NAME} Error populating profile dropdown:`, error);
+        console.error(`${MODULE_NAME} Error populating profile dropdown:`, redactCredentials(error?.message || error));
         return false;
     }
 }

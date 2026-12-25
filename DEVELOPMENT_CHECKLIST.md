@@ -1,0 +1,149 @@
+# Mnemos Development Checklist
+
+This is the project roadmap and the source of truth for planned work. Keep it current as decisions are made and work is completed.
+
+## Working rules
+
+- [ ] Before proposing, planning, implementing, reviewing, or deciding on any change, read this checklist first.
+- [ ] Check the current code and tests before assuming a feature is missing or needs replacement.
+- [ ] Add newly agreed work here before implementing it; update or remove items when priorities change.
+- [ ] Do not silently discard, rewrite, or migrate user data. Preserve existing chat data and settings; make migrations explicit, safe, and reversible where practical.
+- [ ] Keep clear attribution to SummaryCeption and its original author. Mnemos is a fork; rebranding must not imply original authorship.
+- [ ] Keep all update checks and update links pointed to `princesparrow2004/Mnemos`, never the upstream repository.
+- [ ] Work on `dev`; only promote tested, reviewed changes to `main` deliberately.
+- [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
+
+
+## Phase 0 — Upgrade safety (do before feature work)
+
+- [x] Implemented a one-time, copy-only migration from `extensionSettings.summaryception` to `extensionSettings.mnemos`; legacy settings remain intact. Copy semantics and runtime call-site wiring are covered by automated regression tests; live SillyTavern upgrade validation remains pending.
+- [x] Implemented a per-chat, copy-only migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; original metadata remains intact and the copied store is persisted. Copy semantics and runtime call-site wiring are covered by automated regression tests; live SillyTavern upgrade validation remains pending.
+- [x] Restored compatibility with both `{{summaryception}}` and `{{mnemos}}` memory markers. Recognition and stripping behavior are covered by automated regression tests; live prompt construction validation remains pending.
+- [x] Removed the full Connection Profile response log to prevent chat/provider response contents from being written to the console.
+- [x] Added automated regression tests for settings/chat namespace copy behavior, collision handling, malformed legacy data, macro recognition/stripping, runtime helper wiring, and connection-log privacy. GitHub Actions passed on 2026-12-25 (8 tests).
+- [x] Established a minimal Node.js built-in test runner without adding runtime dependencies; keep test-only tooling out of the SillyTavern runtime path.
+
+## Phase 1 — Baseline and identity
+
+- [ ] Audit the current fork against its upstream baseline; document what is already changed and what behavior must be preserved.
+- [ ] Verify Mnemos branding across the manifest, settings UI, dialogs, notifications, logs, exported filenames, CSS, and documentation.
+- [ ] Verify the SillyTavern extension template path and generate-interceptor registration work under the Mnemos identity.
+- [ ] Preserve third-party attribution and applicable license notices.
+- [ ] Confirm the repository description clearly identifies Mnemos as a SummaryCeption fork.
+
+## Phase 2 — Update and release ownership
+
+- [ ] Audit every update check, manifest URL, release URL, repository link, and auto-update path.
+- [ ] Ensure future update checks and downloads use only `princesparrow2004/Mnemos`.
+- [ ] Verify update behavior from an installed Mnemos copy; ensure it cannot silently switch back to upstream.
+- [ ] Document the release and versioning process.
+
+## Phase 3 — Core behavior and data safety
+
+- [x] Repaired automatic Cache Maximizer triggering when prompt measurements are unavailable, stale, or belong to another chat. It now uses a conservative current-chat token estimate with reserved headroom; the existing Pause Summarization control remains the single pause toggle, and unpausing immediately schedules a fresh check. Regression tests cover fallback thresholds, pause gating, resume scheduling, and event wiring (24 tests passed in GitHub Actions run #52). Live SillyTavern/provider behavior still needs device validation.
+
+- [x] Added chat-ID/generation-token guards to delayed summarization, stale-snippet regeneration, chat-change repair, prompt-measure bookkeeping, deletion repair, and pacing UI refresh; chat switches and disabling Mnemos invalidate pending work and abort active summarization; delayed async failures are caught and logged.
+- [x] Added Node regression tests for stale callback invalidation across chat switches/disable/re-enable and runtime guard wiring/rejection handling.
+
+- [ ] Audit summary generation, recursive/layered summarization, catch-up, and backlog handling.
+- [ ] Test message anchors/source tracking and ensure summaries do not silently lose source coverage.
+- [ ] Test message hiding/ghosting, unhide/repair, pinning, edits, swipes, deletion, and chat switching.
+- [ ] Test clear/reset and snippet edit/delete/merge flows for data-loss risks.
+- [ ] Verify chat-scoped state remains isolated between chats and branches.
+- [ ] Verify settings and stored memory survive extension reloads and upgrades.
+
+## Phase 4 — Prompt injection and caching
+
+- [x] Audited prompt assembly and placement. Extracted deterministic summary serialization, macro replacement/deduplication, and depth/position/role resolution helpers. Appending snippets preserves the serialized prefix; merges alter only the segment they replace. Existing pinned-message insertion remains anchored before the first unsummarized message.
+- [x] Added Node regression tests for append/merge prefix stability, deterministic serialization, macro insertion/deduplication, and extension-prompt placement arguments.
+
+- [ ] Audit memory injection positions, roles, depth, and macro placement.
+- [ ] Verify injection remains stable between summary updates where prefix caching is expected.
+- [ ] Test macro handling, pinned-message placement, and duplicate/missing injection cases.
+- [ ] Verify generation interception does not mutate unrelated chat messages or prompt content.
+
+## Phase 5 — Connections and summarizer reliability
+
+- [x] Fixed retry-delay abort-listener cleanup; timer completion and abort both remove the listener, covered by Node regression tests.
+- [x] Hardened OpenAI-compatible endpoint URL normalization, structured connection error classification, and credential-safe connection errors/logs.
+- [x] Added tokenizer/model identity to generic text-token cache keys and synchronized the startup version log with manifest.json through a shared version constant.
+- [x] Added Node regression coverage for retry cleanup, endpoint building, error classification, credential redaction, token-cache identity, and version consistency; CI also syntax-checks the runtime modules.
+
+- [ ] Test SillyTavern connection profiles and supported connection sources.
+- [x] Added independent Mnemos generation parameters for Connection Profile mode (toggle, Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency/Presence Penalty 0.0, and Reasoning/Thinking mode). Gemini No-Think and Reasoning: None quick-apply actions are covered by Node tests; the final request uses SillyTavern's overridePayload while retaining profile routing and prompt/instruct configuration. CI run #67 passed (29 tests, 0 failures, plus runtime syntax checks); live provider behavior remains pending device validation.
+- [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
+- [ ] Verify credentials are not exposed in logs, exports, or UI text.
+- [ ] Test timeout, retry, malformed response, empty response, and interrupted-generation handling.
+- [x] Ensure unexpected provider response bodies/previews are never written to logs or surfaced in thrown error messages; unexpected-object diagnostics now report only a generic response-shape error.
+
+## Phase 6 — UI, accessibility, and mobile use
+
+- [ ] Audit all settings panels, dialogs, status displays, and controls for consistent Mnemos naming.
+- [ ] Check compact/mobile layouts and theme compatibility in SillyTavern.
+- [ ] Verify controls remain usable with long chats, large snippet lists, and narrow screens.
+- [ ] Ensure destructive actions are clearly labelled and require confirmation where appropriate.
+
+## Phase 7 — Compatibility, tests, and documentation
+
+- [ ] Establish a repeatable test setup and record baseline results.
+- [ ] Add regression coverage for each completed checklist item or bug fix.
+- [ ] Test fresh installation, upgrade from the current fork, reload, chat switching, and uninstall/reinstall behavior.
+- [ ] Test against the supported SillyTavern versions/APIs and document any minimum version.
+- [ ] Write user-facing documentation for setup, settings, data storage, recovery, and troubleshooting.
+- [ ] Review the full diff and run all available checks before each release.
+
+## Change log / decisions
+
+- Mnemos is maintained at `https://github.com/princesparrow2004/Mnemos`.
+- The repository is intentionally credited as a SummaryCeption fork.
+- Development work is performed on `dev`; `main` is the release branch.
+
+## Work log — 2026-12-25
+
+- Implemented copy-only legacy settings migration; existing Mnemos settings take precedence and the original SummaryCeption settings are retained.
+- Implemented copy-only per-chat metadata migration; original SummaryCeption metadata is retained and the new Mnemos metadata is saved.
+- Restored legacy `{{summaryception}}` marker recognition alongside `{{mnemos}}`.
+- Removed full Connection Profile response logging.
+- Automated tests and live SillyTavern upgrade validation remain outstanding; do not mark upgrade safety fully verified until those pass.
+
+- Regression suite: node --test tests/*.test.mjs — 8 tests passed in GitHub Actions on 2026-12-25 (run #8; tested dev commit 2869da8).
+- Removed the remaining unexpected Connection Profile response previews from console warnings and thrown errors after the deeper privacy scan found them.
+- Extracted dependency-free compatibility helpers into compat.mjs; runtime migration and macro paths now use the same functions covered by tests.
+
+
+## Work log — connection reliability fixes
+
+- Replaced retry-delay abort listeners with a shared wait helper that removes listeners after either timer completion or abort.
+- Added URL normalization for OpenAI-compatible endpoints while preserving custom base paths, query strings, and already-complete endpoint paths; invalid/non-HTTP(S) URLs are rejected.
+- Replaced message-text heuristics with structured status/code classification for retryability and Connection Profile failures.
+- Removed provider response bodies from surfaced HTTP errors; redacted bearer tokens, URL credentials, query-string credentials, and configured API keys from connection diagnostics and retry logs.
+- Added tokenizer and model identity to generic text-token cache keys so counts cannot be reused across tokenizer/model changes.
+- Centralized the startup version string in version.mjs and added a CI assertion that it matches manifest.json.
+- Added tests/connection.test.mjs and CI syntax checks for index.js, connectionutil.js, and runtime-helpers.mjs.
+- GitHub Actions run #28 passed on 2026-12-25 (runtime syntax checks and Node tests). Live SillyTavern integration tests remain deliberately deferred; no live runtime claims are made.
+
+
+## Work log — prompt stability and async isolation
+
+- Extracted deterministic summary-block serialization and wired the runtime to it. Appending new snippets preserves the previous serialized prefix; replacing merged snippets changes only the portion that is actually replaced.
+- Extracted extension-prompt placement resolution and tested chat-top depth, in-chat depth clamping, role selection, and World Info scan setting.
+- Extracted prompt macro replacement for both Mnemos and legacy markers; only the first marker receives memory and duplicate markers are removed from the prompt copy without mutating the source chat.
+- Added a chat-ID plus generation-token guard for delayed/background work. Chat changes invalidate pending callbacks and abort active summarization; disabling Mnemos invalidates work, clears delayed timers, and aborts active summarization.
+- Guarded stale-snippet regeneration, delayed summarization, branch repair callbacks, deletion repair, delayed edit checks, prompt-measure bookkeeping, and pacing readout updates. Async failures are caught and logged rather than left as unhandled rejections.
+- Added regression tests for prompt assembly, prefix stability across append/merge, macro behavior, placement settings, async guard invalidation, and runtime wiring.
+- GitHub Actions run #45 passed on 2026-12-25: runtime syntax checks and 21 Node tests (including the final chat-switch/disable state reset). Live SillyTavern/provider prompt-cache behavior remains deferred and is not claimed as verified.
+
+
+## Work log — automatic summarization reliability
+
+- Confirmed the default Cache Maximizer could silently do nothing whenever the prompt measurement was absent, stale, or from another chat: `predictContext()` returned `null`, leaving the trigger decision false. Added a conservative current-chat token estimate with 20% headroom for non-chat prompt content and the existing 1% slack; retained the existing Pause Summarization control rather than adding a duplicate toggle. Unpausing now schedules a fresh check against pending turns.
+- Added regression tests for estimated overflow/below-threshold decisions, automatic-work pause gating, resume scheduling, and MESSAGE_RECEIVED wiring. GitHub Actions run #52 passed on 2026-12-25 (24 tests; runtime syntax checks passed). Live SillyTavern functionality remains unverified until exercised in an installed client.
+
+
+## Work log — Connection Profile generation isolation
+
+- Confirmed the profile preset was supplying sampling and reasoning values because Mnemos called `ConnectionManagerRequestService.sendRequest()` without its final `overridePayload` argument.
+- Added an enabled-by-default Mnemos-only generation settings group for Connection Profile requests: Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency Penalty 0.0, Presence Penalty 0.0, and selectable reasoning/thinking mode. The toggle restores the prior profile behavior when disabled.
+- Added Gemini No-Think quick apply (`thinkingBudget: 0`) and Reasoning: None quick apply (`reasoning_effort: 'none'`). Auto explicitly overrides the profile preset's `reasoning_effort` with SillyTavern's neutral empty value rather than inheriting the RP preset. Both quick actions update the saved mode and are covered by regression tests.
+- Connection Profile provider, URL, key, model, profile preset selection, prompt formatting, and instruct handling remain profile-owned. Mnemos passes only generation overrides as the final payload.
+- GitHub Actions run #67 passed: 29 Node tests (0 failures), plus `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`. This verifies helper behavior and request wiring, not live requests against every SillyTavern provider; keep the general Connection source behavior issue open for device/provider validation.
