@@ -15,9 +15,9 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed next change — strict Connection Profile prompt isolation
 
-- [ ] In Connection Profile mode, disable SillyTavern preset and instruct injection entirely (`includePreset: false`, `includeInstruct: false`). The only message content sent must be Mnemos's own summarization system prompt and the selected chat-history user prompt. Keep the Connection Profile solely for provider, endpoint, credentials, and model routing.
-- [ ] Add regression tests proving both host prompt-injection flags are false and the request messages contain only Mnemos's two explicit prompt messages.
-- [ ] Run the full Node test suite and runtime syntax checks; merge `dev` into `main` only after CI passes.
+- [x] In Connection Profile mode, disable SillyTavern preset and instruct injection entirely (`includePreset: false`, `includeInstruct: false`). The only message content sent is Mnemos's own summarization system prompt and the selected chat-history user prompt. The Connection Profile is used solely for provider, endpoint, credentials, and model routing.
+- [x] Added regression tests proving both host prompt-injection flags are false and only Mnemos's two explicit prompt messages are constructed.
+- [x] GitHub Actions run #76 passed: all three runtime syntax checks and the complete Node test suite; the prompt-isolation regression passed.
 
 ## Phase 0 — Upgrade safety (do before feature work)
 
@@ -139,3 +139,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Confirmed the profile preset was supplying sampling and reasoning values because Mnemos called `ConnectionManagerRequestService.sendRequest()` without its final `overridePayload` argument.
 - Added an enabled-by-default Mnemos-only generation settings group for Connection Profile requests: Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency Penalty 0.0, Presence Penalty 0.0, and selectable reasoning/thinking mode. Gemini No-Think and Reasoning: None quick-apply actions are covered by Node tests; Auto explicitly neutralizes profile reasoning_effort. CI run #67 passed: 29 tests, 0 failures, plus runtime syntax checks.
 - Existing behavior intentionally kept the selected Connection Profile's preset, prompt formatting, and instruct handling; the next prompt-isolation change must disable all host prompt injection while preserving only provider routing, endpoint, credentials, and model.
+
+
+## Work log — strict Connection Profile prompt isolation
+
+- Changed the Connection Profile request options to `includePreset: false` and `includeInstruct: false`. Mnemos now submits only its own system summarization prompt and the chat-history user prompt; the selected profile remains responsible only for provider/endpoint/credentials/model routing.
+- Added regression assertions for both disabled host-injection flags and the two explicit Mnemos message payloads.
+- GitHub Actions run #76 passed on 2026-12-25: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`, plus the full `node --test tests/*.test.mjs` suite.
