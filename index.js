@@ -1890,11 +1890,11 @@ function scheduleDeletionRepair() {
     }, TUNING.deletionSettleDelay);
 }
 
-async function onChatMutated() {
-    if (!getSettings().enabled) { snapshotChat(); return; }
+async function onChatMutated(workToken = asyncWorkGuard.capture()) {
+    if (!getSettings().enabled || !asyncWorkGuard.isCurrent(workToken)) { if (!getSettings().enabled) snapshotChat(); return; }
     try {
         const result = await reconcileChatIndices();
-        if (!result) return;
+        if (!asyncWorkGuard.isCurrent(workToken) || !result) return;
         deletionTally = deletionTally || { removed: 0, deep: 0, deeperChanged: 0 };
         deletionTally.removed += result.removed;
         deletionTally.deep += result.deep;
@@ -3355,7 +3355,7 @@ function scheduleSummarization() {
             return;
         }
         try {
-            await onChatMutated();   // catch any deletion we missed before summarizing
+            await onChatMutated(workToken);   // catch any deletion we missed before summarizing
             if (!asyncWorkGuard.isCurrent(workToken)) return;
             await maybeSummarizeTurns();
             if (!asyncWorkGuard.isCurrent(workToken)) return;
@@ -3400,10 +3400,12 @@ function onChatChanged() {
     setTimeout(async () => {
         if (!asyncWorkGuard.isCurrent(workToken)) return;
         try {
-        await onChatMutated();
+        await onChatMutated(workToken);
         if (!asyncWorkGuard.isCurrent(workToken)) return;   // same chat reloaded after an edit → remap; otherwise just snapshots
         await repairIfBranched();
-        await onMessageEdited(workToken);   // edits made while away (or before 6.4: baseline only)
+        if (!asyncWorkGuard.isCurrent(workToken)) return;
+        await onMessageEdited(workToken);
+        if (!asyncWorkGuard.isCurrent(workToken)) return;   // edits made while away (or before 6.4: baseline only)
         refreshPinButtons();
         updateInjection();
         updateUI();
@@ -4861,8 +4863,9 @@ async function fetchProfilesFallback(selectElement, currentValue) {
 
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
-    eventSource.on(event_types.MESSAGE_DELETED, onChatMutated);
-    eventSource.on(event_types.MESSAGE_SENT, onChatMutated);   // also catches inserted messages
+    for (const ev of [event_types.MESSAGE_DELETED, event_types.MESSAGE_SENT]) {
+        if (ev) eventSource.on(ev, () => onChatMutated().catch(err => console.error(LOG_PREFIX, 'Chat mutation handler failed:', err?.message || err)));
+    } // MESSAGE_SENT also catches inserted messages
     for (const ev of [event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_SWIPED]) {
         if (ev) eventSource.on(ev, () => {
             const token = asyncWorkGuard.capture();
