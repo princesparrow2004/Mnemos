@@ -40,6 +40,9 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 3 — Core behavior and data safety
 
+- [ ] Add chat-ID/generation-token guards to delayed summarization, stale-snippet regeneration, chat-change repair, and pacing UI refresh; cancel or invalidate pending work when chats switch or Mnemos is disabled, and catch async callback failures.
+- [ ] Add Node regression tests for stale callback invalidation across chat switches/disable/re-enable and rejection handling.
+
 - [ ] Audit summary generation, recursive/layered summarization, catch-up, and backlog handling.
 - [ ] Test message anchors/source tracking and ensure summaries do not silently lose source coverage.
 - [ ] Test message hiding/ghosting, unhide/repair, pinning, edits, swipes, deletion, and chat switching.
@@ -48,6 +51,9 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Verify settings and stored memory survive extension reloads and upgrades.
 
 ## Phase 4 — Prompt injection and caching
+
+- [ ] Audit and stabilize prompt assembly for `{{mnemos}}`, extension-prompt depth/position/role, pinned-message placement, and layer promotion/merge updates; preserve unchanged prompt prefixes where possible.
+- [ ] Extract dependency-free prompt assembly/placement helpers and add Node regression tests for append/merge prefix stability, deterministic ordering, macro insertion/deduplication, and placement arguments.
 
 - [ ] Audit memory injection positions, roles, depth, and macro placement.
 - [ ] Verify injection remains stable between summary updates where prefix caching is expected.
