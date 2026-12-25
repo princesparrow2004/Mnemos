@@ -13,6 +13,8 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
+import { classifyConnectionError, redactCredentials, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
     fetchOllamaModels,
@@ -2086,7 +2088,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
                 lastError = err;
                 trace(`  Caught error on attempt ${attempt}:`, {
                     name: err?.name,
-                    message: err?.message,
+                    message: redactCredentials(err?.message, [s.openaiKey]),
                     retryable: err?.retryable,
                 });
 
@@ -2098,7 +2100,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
 
                 if (!isRetryableError(err)) {
                     trace('  ERROR IS NON-RETRYABLE, BREAKING');
-                    console.error(LOG_PREFIX, 'Non-retryable error:', err);
+                    console.error(LOG_PREFIX, 'Non-retryable error:', redactCredentials(err?.message || err, [s.openaiKey]));
                     break;
                 }
 
@@ -2122,7 +2124,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
                 const delaySec = (delay / 1000).toFixed(1);
                 const status = err instanceof SummarizerTimeout ? 'timed out' : (err?.status || err?.response?.status || '?');
 
-                console.warn(LOG_PREFIX, `Attempt ${attempt + 1} failed (${status}). Retrying in ${delaySec}s...`, err.message || err);
+                console.warn(LOG_PREFIX, `Attempt ${attempt + 1} failed (${status}). Retrying in ${delaySec}s...`, redactCredentials(err?.message || err, [s.openaiKey]));
 
                 routineToast('warning',
                     `API error (${status}). Retrying in ${delaySec}s... (${attempt + 1}/${RETRY_CONFIG.maxRetries})`,
@@ -2130,13 +2132,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
                     { timeOut: delay }
                 );
 
-                await new Promise((resolve) => {
-                    const timer = setTimeout(resolve, delay);
-                    signal.addEventListener('abort', () => {
-                        clearTimeout(timer);
-                        resolve();
-                    });
-                });
+                await waitForRetry(delay, signal);
             }
         }
 
@@ -2146,7 +2142,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
         const failedHow = retriesUsed > 0
             ? `after ${retriesUsed} ${retriesUsed === 1 ? 'retry' : 'retries'}`
             : `(not retryable${lastError?.message ? `: ${lastError.message}` : ''})`;
-        console.error(LOG_PREFIX, `Summarization failed ${failedHow}:`, lastError);
+        console.error(LOG_PREFIX, `Summarization failed ${failedHow}:`, redactCredentials(lastError?.message || lastError, [s.openaiKey]));
         const timedOut = lastError instanceof SummarizerTimeout ? ` ${lastError.message}` : '';
         toastr.error(
             `Summarization failed ${lastError instanceof SummarizerTimeout && retriesUsed === 0 ? '(timed out)' : failedHow}${status ? ` (${status})` : ''}. Batch skipped — will retry on next trigger.${timedOut}`,
@@ -2204,7 +2200,10 @@ function inPrompt(m) {
 async function countTokens(text) {
     const str = String(text ?? '');
     if (!str) return 0;
-    const key = `${str.length}:${hashText(str)}`;
+    const ctx = SillyTavern.getContext();
+    const tokenizerIdentity = ctx.getTokenizerModel?.() || ctx.tokenizer || ctx.mainApi || 'st-default';
+    const modelIdentity = ctx.getCurrentModel?.() || ctx.model || ctx.mainApi || 'st-default';
+    const key = textTokenCacheKey(str, tokenizerIdentity, modelIdentity);
     if (tokenCache.has(key)) return tokenCache.get(key);
     let n;
     try {
@@ -4855,6 +4854,6 @@ async function fetchProfilesFallback(selectElement, currentValue) {
         snapshotChat();
         updateInjection();
         updateUI();
-        console.log(LOG_PREFIX, 'v6.7.0 loaded. Connection Settings available');
+        console.log(LOG_PREFIX, `v${MNEMOS_VERSION} loaded. Connection Settings available`);
     });
 })();
