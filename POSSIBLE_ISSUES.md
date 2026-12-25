@@ -101,3 +101,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [ ] Install Mnemos in a supported SillyTavern build and test fresh install, upgrade, reload, and uninstall/reinstall.
 - [ ] Test with both original SummaryCeption and Mnemos present, if coexistence is intended.
 - [ ] Validate all findings against real chats using disposable copies before any data migration or ghosting changes.
+
+
+## High priority — Memory drawer freezes on open
+
+- [ ] **Opening the nested Memory drawer freezes the SillyTavern UI.** User reports on 2026-12-25 that it gets stuck every time the Mnemos Memory dropdown is opened. Source review found updateUI() eagerly calls updateSnippetBrowser() even when the nested drawer is closed; that function serializes every active snippet and recursively renders archived source trees through renderSourceTree(). This causes repeated hidden DOM generation during routine UI updates and potentially large synchronous DOM insertion on opening. Reproduce with large active/archive memory data; implement lazy drawer rendering and lazy lineage expansion. UI-only change; do not alter stored memory data.
