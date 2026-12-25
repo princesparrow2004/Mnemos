@@ -12,6 +12,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Keep all update checks and update links pointed to `princesparrow2004/Mnemos`, never the upstream repository.
 - [ ] Work on `dev`; only promote tested, reviewed changes to `main` deliberately.
 - [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
+- [ ] **Permanent UI/documentation parity rule:** Whenever runtime behavior, defaults, constraints, or feature scope changes, search and update every related settings label, helper text, tooltip, dialog, notification, and user-facing document in the same change. Before marking work complete or merging, compare the user-visible copy against the actual implementation and add regression coverage for important contractual wording. Never leave descriptions that claim disabled behavior is still active.
+
+## Agreed next change — correct Connection Profile settings descriptions
+
+- [x] Updated every Connection Profile description to state that the profile supplies provider, endpoint, API key, and model only; Mnemos sends only its own summarization instructions and chat history, with SillyTavern preset and instruct injection disabled.
+- [x] Added regression tests that reject stale claims about active presets, prompt formatting, or instruct templates and check the accurate UI contract. GitHub Actions run #84 passed all syntax checks and the complete Node test suite.
 
 ## Agreed next change — strict Connection Profile prompt isolation
 
@@ -138,7 +144,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 - Confirmed the profile preset was supplying sampling and reasoning values because Mnemos called `ConnectionManagerRequestService.sendRequest()` without its final `overridePayload` argument.
 - Added an enabled-by-default Mnemos-only generation settings group for Connection Profile requests: Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency Penalty 0.0, Presence Penalty 0.0, and selectable reasoning/thinking mode. Gemini No-Think and Reasoning: None quick-apply actions are covered by Node tests; Auto explicitly neutralizes profile reasoning_effort. CI run #67 passed: 29 tests, 0 failures, plus runtime syntax checks.
-- Existing behavior intentionally kept the selected Connection Profile's preset, prompt formatting, and instruct handling; the next prompt-isolation change must disable all host prompt injection while preserving only provider routing, endpoint, credentials, and model.
+- At the time of this earlier generation-parameter change, the selected Connection Profile's preset, prompt formatting, and instruct handling were still active. The later strict prompt-isolation change superseded that behavior and disabled host preset/instruct injection.
 
 
 ## Work log — strict Connection Profile prompt isolation
@@ -146,3 +152,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Changed the Connection Profile request options to `includePreset: false` and `includeInstruct: false`. Mnemos now submits only its own system summarization prompt and the chat-history user prompt; the selected profile remains responsible only for provider/endpoint/credentials/model routing.
 - Added regression assertions for both disabled host-injection flags and the two explicit Mnemos message payloads.
 - GitHub Actions run #76 passed on 2026-12-25: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`, plus the full `node --test tests/*.test.mjs` suite.
+
+
+## Work log — UI/documentation parity correction
+
+- Corrected Connection Profile settings copy that still claimed presets, prompt formatting, and instruct templates were active after the runtime had disabled their injection. The profile is now accurately described as provider/endpoint/API key/model routing only; Mnemos owns all summarization prompt content.
+- Updated legacy response-token helper wording to distinguish the Default source's SillyTavern preset default from Connection Profile's 4096 fallback.
+- Added regression assertions for the accurate UI contract and against the stale claims.
+- GitHub Actions run #84 passed on 2026-12-25: all runtime syntax checks and the complete Node test suite.
+- Added a permanent working rule: every behavior change must include a same-change audit of related labels, helper text, tooltips, dialogs, notifications, and documentation, with regression coverage for important contractual wording.

@@ -142,9 +142,9 @@
                             <div class="sc-note">
                                 <span class="fa-solid fa-info-circle"></span>
                                 <small>
-                                    Uses a saved SillyTavern Connection Profile. Includes endpoint, API key, model, and presets.
+                                    Uses a saved SillyTavern Connection Profile for provider, endpoint, API key, and model routing only.
                                     Requires ST 1.12.4+. For full API key support, use staging (March 2026+).
-                                    Mnemos overrides the profile preset's sampling, token limit, and reasoning settings by default. The profile's prompt formatting and instruct template remain active.
+                                    SillyTavern preset prompts and instruct templates are excluded. Mnemos sends only its own summarization instructions and the chat history being summarized.
                                 </small>
                             </div>
                             <div class="sc-row">
@@ -152,7 +152,7 @@
                                     <input type="checkbox" id="mnemos_profile_generation_enabled" checked />
                                     <span>Use Mnemos Generation Parameters</span>
                                 </label>
-                                <small class="sc-hint">Overrides the profile preset's sampling, token limit, and reasoning fields for Mnemos requests only. The profile still supplies its provider, URL, API key, model, and prompt formatting.</small>
+                                <small class="sc-hint">Uses Mnemos-owned generation settings. The selected profile supplies only its provider, URL, API key, and model; no SillyTavern preset prompts, character prompts, or instruct template are included.</small>
                             </div>
                             <div id="mnemos_profile_generation_fields">
                                 <div class="sc-setting-row">
@@ -284,7 +284,7 @@
                         <div id="sc_response_length_row" class="sc-setting-row">
                             <label for="sc_summarizer_response_length">
                                 <span>Summarizer Response Length</span>
-                                <small>Legacy response-token override for Default, or Connection Profile when Mnemos Generation Parameters is disabled. 0 uses the preset default (Default) or 4096 (Connection Profile).</small>
+                                <small>Legacy response-token override for Default, or Connection Profile when Mnemos Generation Parameters is disabled. 0 uses SillyTavern's preset default for Default, or 4096 for Connection Profile.</small>
                             </label>
                             <input id="sc_summarizer_response_length" type="number" class="text_pole" min="0" step="100" value="0" placeholder="0 = use preset default" />
                         </div>

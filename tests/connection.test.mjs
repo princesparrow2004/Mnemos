@@ -318,4 +318,9 @@ test('Connection Profile request excludes all SillyTavern preset and instruct pr
     ]) {
         assert.ok(settings.includes('id="' + id + '"'), 'missing settings control: ' + id);
     }
+    assert.match(settings, /Connection Profile for provider, endpoint, API key, and model routing only/);
+    assert.match(settings, /SillyTavern preset prompts and instruct templates are excluded/);
+    assert.match(settings, /only its provider, URL, API key, and model/);
+    assert.doesNotMatch(settings, /profile's prompt formatting and instruct template remain active/i);
+    assert.doesNotMatch(settings, /profile still supplies[^<]*prompt formatting/i);
 });
