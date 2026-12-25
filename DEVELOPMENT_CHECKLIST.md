@@ -1,0 +1,74 @@
+# Mnemos Development Checklist
+
+This is the project roadmap and the source of truth for planned work. Keep it current as decisions are made and work is completed.
+
+## Working rules
+
+- [ ] Before proposing, planning, implementing, reviewing, or deciding on any change, read this checklist first.
+- [ ] Check the current code and tests before assuming a feature is missing or needs replacement.
+- [ ] Add newly agreed work here before implementing it; update or remove items when priorities change.
+- [ ] Do not silently discard, rewrite, or migrate user data. Preserve existing chat data and settings; make migrations explicit, safe, and reversible where practical.
+- [ ] Keep clear attribution to SummaryCeption and its original author. Mnemos is a fork; rebranding must not imply original authorship.
+- [ ] Keep all update checks and update links pointed to `princesparrow2004/Mnemos`, never the upstream repository.
+- [ ] Work on `dev`; only promote tested, reviewed changes to `main` deliberately.
+- [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
+
+## Phase 1 — Baseline and identity
+
+- [ ] Audit the current fork against its upstream baseline; document what is already changed and what behavior must be preserved.
+- [ ] Verify Mnemos branding across the manifest, settings UI, dialogs, notifications, logs, exported filenames, CSS, and documentation.
+- [ ] Verify the SillyTavern extension template path and generate-interceptor registration work under the Mnemos identity.
+- [ ] Preserve third-party attribution and applicable license notices.
+- [ ] Confirm the repository description clearly identifies Mnemos as a SummaryCeption fork.
+
+## Phase 2 — Update and release ownership
+
+- [ ] Audit every update check, manifest URL, release URL, repository link, and auto-update path.
+- [ ] Ensure future update checks and downloads use only `princesparrow2004/Mnemos`.
+- [ ] Verify update behavior from an installed Mnemos copy; ensure it cannot silently switch back to upstream.
+- [ ] Document the release and versioning process.
+
+## Phase 3 — Core behavior and data safety
+
+- [ ] Audit summary generation, recursive/layered summarization, catch-up, and backlog handling.
+- [ ] Test message anchors/source tracking and ensure summaries do not silently lose source coverage.
+- [ ] Test message hiding/ghosting, unhide/repair, pinning, edits, swipes, deletion, and chat switching.
+- [ ] Test clear/reset and snippet edit/delete/merge flows for data-loss risks.
+- [ ] Verify chat-scoped state remains isolated between chats and branches.
+- [ ] Verify settings and stored memory survive extension reloads and upgrades.
+
+## Phase 4 — Prompt injection and caching
+
+- [ ] Audit memory injection positions, roles, depth, and macro placement.
+- [ ] Verify injection remains stable between summary updates where prefix caching is expected.
+- [ ] Test macro handling, pinned-message placement, and duplicate/missing injection cases.
+- [ ] Verify generation interception does not mutate unrelated chat messages or prompt content.
+
+## Phase 5 — Connections and summarizer reliability
+
+- [ ] Test SillyTavern connection profiles and supported connection sources.
+- [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
+- [ ] Verify credentials are not exposed in logs, exports, or UI text.
+- [ ] Test timeout, retry, malformed response, empty response, and interrupted-generation handling.
+
+## Phase 6 — UI, accessibility, and mobile use
+
+- [ ] Audit all settings panels, dialogs, status displays, and controls for consistent Mnemos naming.
+- [ ] Check compact/mobile layouts and theme compatibility in SillyTavern.
+- [ ] Verify controls remain usable with long chats, large snippet lists, and narrow screens.
+- [ ] Ensure destructive actions are clearly labelled and require confirmation where appropriate.
+
+## Phase 7 — Compatibility, tests, and documentation
+
+- [ ] Establish a repeatable test setup and record baseline results.
+- [ ] Add regression coverage for each completed checklist item or bug fix.
+- [ ] Test fresh installation, upgrade from the current fork, reload, chat switching, and uninstall/reinstall behavior.
+- [ ] Test against the supported SillyTavern versions/APIs and document any minimum version.
+- [ ] Write user-facing documentation for setup, settings, data storage, recovery, and troubleshooting.
+- [ ] Review the full diff and run all available checks before each release.
+
+## Change log / decisions
+
+- Mnemos is maintained at `https://github.com/princesparrow2004/Mnemos`.
+- The repository is intentionally credited as a SummaryCeption fork.
+- Development work is performed on `dev`; `main` is the release branch.
