@@ -286,3 +286,21 @@ export function snippetOverlapsRanges(snippet, ranges) {
         Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
         && span[0] <= range[1] && range[0] <= span[1]);
 }
+
+
+/** Preserve older child summaries when a merged summary straddles the raw-history window. */
+export function collectNonOverlappingSummaryText(snippet, archive = {}, excludedRanges = [], seen = new Set()) {
+    if (!snippet) return [];
+    const identity = snippet.id || snippet;
+    if (seen.has(identity)) return [];
+    seen.add(identity);
+    const hasSources = Array.isArray(snippet.sources) && snippet.sources.length > 0;
+    const hasKnownSpan = (Array.isArray(snippet.span) && snippet.span.length === 2)
+        || (Array.isArray(snippet.turnRange) && snippet.turnRange.length === 2);
+    if (!snippetOverlapsRanges(snippet, excludedRanges) && !(hasSources && !hasKnownSpan)) {
+        return snippet.text ? [String(snippet.text)] : [];
+    }
+    if (!hasSources) return [];
+    return snippet.sources.flatMap(id =>
+        collectNonOverlappingSummaryText(archive?.[id], archive, excludedRanges, seen));
+}
