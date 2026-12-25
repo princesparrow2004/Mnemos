@@ -289,14 +289,16 @@ test('Reasoning None quick apply sends reasoning_effort none', () => {
     assert.equal(Object.hasOwn(overridePayload, 'thinkingBudget'), false);
 });
 
-test('Connection Profile request passes Mnemos overridePayload after retaining profile preset options', async () => {
+test('Connection Profile request excludes all SillyTavern preset and instruct prompts', async () => {
     const [connection, runtime, settings] = await Promise.all([
         readFile(new URL('../connectionutil.js', import.meta.url), 'utf8'),
         readFile(new URL('../index.js', import.meta.url), 'utf8'),
         readFile(new URL('../settings.html', import.meta.url), 'utf8'),
     ]);
     assert.match(connection, /buildProfileGenerationConfig\(settings\)/);
-    assert.match(connection, /includePreset: true, includeInstruct: true/);
+    assert.match(connection, /includePreset: false, includeInstruct: false/);
+    assert.doesNotMatch(connection, /includePreset: true|includeInstruct: true/);
+    assert.match(connection, /const messages = \[\s*\{ role: 'system', content: systemPrompt \ },?\s*\{ role: 'user', content: userPrompt \ },?\s*\];/);
     assert.match(connection, /service\.sendRequest\([\s\S]*?overridePayload/);
     assert.match(runtime, /profileGenerationParamsEnabled: true/);
     assert.match(runtime, /applyProfileQuickMode\(s\(\), mode\)/);
