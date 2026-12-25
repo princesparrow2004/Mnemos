@@ -164,8 +164,13 @@ export function buildProfileGenerationConfig(settings = {}) {
         max_tokens: maxTokens,
     };
     const mode = String(settings.profileReasoningMode || 'auto').toLowerCase();
-    if (mode === 'gemini-no-think') overridePayload.thinkingBudget = 0;
-    else if (['none', 'low', 'medium', 'high'].includes(mode)) overridePayload.reasoning_effort = mode;
+    if (mode === 'gemini-no-think') {
+        overridePayload.thinkingBudget = 0;
+    } else {
+        // Empty string is ST's neutral/Auto value. Include it explicitly so a
+        // profile preset's reasoning_effort cannot leak into Mnemos requests.
+        overridePayload.reasoning_effort = ['none', 'low', 'medium', 'high'].includes(mode) ? mode : '';
+    }
     return { maxTokens, overridePayload };
 }
 
