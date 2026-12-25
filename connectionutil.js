@@ -29,7 +29,6 @@ const LLM_DEFAULTS = Object.freeze({
     openaiTemperature:    0.8,    // Slightly creative for narrative flow
     testMaxTokens:        100,    // Small ceiling for the "Test Connection" probe
     testPreviewLength:    100,    // Characters of response shown in test result toast
-    logPreviewLength:     500,    // Characters of an unexpected response logged to the console
     profileMaxTokens:     4096,   // Connection Profile response limit when Summarizer Response Length is 0.
                                   // Requests are not streamed, and some providers reject non-streamed
                                   // requests with max_tokens > 4096 (see issue #6).
@@ -300,8 +299,7 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         // Only the signal is set; ST merges it with its default request params.
         const raw = await service.sendRequest(profileId, messages, maxTokens, signal ? { signal } : undefined);
 
-        // Debug: log what we actually got back
-        // Do not log provider responses: they may contain private chat content or metadata.
+        // Never log or expose raw provider responses; they may contain private chat content or metadata.
 
         // Handle various possible return types
         let result;
@@ -316,12 +314,9 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
         } else if (raw?.data) {
             result = typeof raw.data === 'string' ? raw.data : JSON.stringify(raw.data);
         } else if (raw && typeof raw === 'object') {
-            const str = JSON.stringify(raw);
-            console.warn(MODULE_NAME, 'Unexpected return type from sendRequest:', str.substring(0, LLM_DEFAULTS.logPreviewLength));
             throw new ConnectionError(
-                `Connection Profile returned unexpected type: ${typeof raw}. ` +
-                `Preview: ${str.substring(0, 200)}. ` +
-                `Please report this on the Mnemos GitHub.`,
+                `Connection Profile returned an unexpected object response. ` +
+                `Please report the response shape on the Mnemos GitHub without sharing private chat content.`,
                 { retryable: false }
             );
         } else {
