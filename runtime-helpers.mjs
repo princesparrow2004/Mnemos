@@ -209,12 +209,18 @@ export function buildProfileGenerationConfig(settings = {}) {
     // must never send thinkingBudget: 0; reasoning and Gemini safety are separate.
     overridePayload.reasoning_effort = ['none', 'low', 'medium', 'high'].includes(mode) ? mode : '';
 
-    if (settings.profileGeminiSafetyMode === 'block-none') {
+    const safetyMode = String(settings.profileGeminiSafetyMode || 'default').toLowerCase();
+    const safetyThreshold = safetyMode === 'block-none'
+        ? 'BLOCK_NONE'
+        : safetyMode === 'off'
+            ? 'OFF'
+            : null;
+    if (safetyThreshold) {
         overridePayload.safetySettings = [
-            { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+            { category: 'HARM_CATEGORY_HARASSMENT', threshold: safetyThreshold },
+            { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: safetyThreshold },
+            { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: safetyThreshold },
+            { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: safetyThreshold },
         ];
     }
     return { maxTokens, overridePayload };
@@ -223,6 +229,7 @@ export function buildProfileGenerationConfig(settings = {}) {
 /** Apply a profile quick mode without mutating existing settings. */
 export function applyProfileQuickMode(settings = {}, mode) {
     if (mode === 'gemini-block-none') return { ...settings, profileGeminiSafetyMode: 'block-none' };
+    if (mode === 'gemini-off') return { ...settings, profileGeminiSafetyMode: 'off' };
     if (mode === 'reasoning-none') return { ...settings, profileReasoningMode: 'none' };
     return { ...settings };
 }
