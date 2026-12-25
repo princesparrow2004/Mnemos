@@ -601,7 +601,7 @@ test('Recent Raw History Window defaults to one and is configurable from zero to
     assert.match(runtime, /recentRawHistoryWindow \?\? 1/);
     assert.match(runtime, /recordCompletedBatchRange\(store, passageStart, endIdx\)/);
     assert.match(runtime, /selectRecentBatchRanges\(store\.recentBatchRanges, currentStartIdx, requestedWindow\)/);
-    assert.match(runtime, /snippetOverlapsRanges\(sn, excludedRanges\)/);
+    assert.match(runtime, /collectNonOverlappingSummaryText\(sn, store\.archive, excludedRanges, seen\)/);
     assert.match(settings, /Recent Raw History Window/);
     assert.match(settings, /id="sc_recent_raw_history_window" min="0" max="5"/);
     assert.match(settings, /Default 1 includes only the immediately preceding batch; 0 disables it/);
