@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { assembleSummaryBlock as formatSummaryBlock, classifyConnectionError, createAsyncWorkGuard, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -2422,15 +2422,34 @@ async function recordPromptGrowth(prev, measure, chat) {
 
 async function predictContext(chat) {
     const budget = getPromptBudget();
+    if (!budget) return null;
+
     const m = promptMeasure;
-    if (!budget || !m || m.chatId !== currentChatId() || m.stale) return null;
-    if (!m.counted) await m.ready;   // a reply can arrive while its prompt is still being counted
-    const added = await addedSinceMeasure(m, chat, chat.length);
+    const usableMeasurement = m && m.chatId === currentChatId() && !m.stale;
     let userEst = 0, seen = 0;
     for (let i = chat.length - 1; i >= 0 && seen < TUNING.recentUserMessages; i--) {
         if (chat[i]?.is_user && inPrompt(chat[i])) { userEst = Math.max(userEst, await messageTokens(chat[i])); seen++; }
     }
     userEst = Math.max(userEst, TUNING.minUserMessageTokens);
+
+    // Older ST builds, unsupported prompt paths, or a stale post-summary measurement
+    // may leave no usable prompt measurement. Do not silently disable the default
+    // Cache Maximizer in that case: estimate the visible chat and reserve headroom
+    // for system prompts, World Info, and other content outside the chat transcript.
+    if (!usableMeasurement) {
+        let chatTokens = 0;
+        for (const message of chat) if (inPrompt(message)) chatTokens += await messageTokens(message);
+        return { ...budget, ...estimateContextOverflow({
+            chatTokens,
+            budget: budget.budget,
+            nextUserTokens: userEst,
+            reserveRatio: 0.2,
+            slackRatio: TUNING.contextSlackRatio,
+        }) };
+    }
+
+    if (!m.counted) await m.ready;   // a reply can arrive while its prompt is still being counted
+    const added = await addedSinceMeasure(m, chat, chat.length);
     const slack = Math.ceil(budget.budget * TUNING.contextSlackRatio);
     const growth = promptGrowth.chatId === m.chatId && promptGrowth.recent.length ? Math.max(...promptGrowth.recent) : 0;
     const next = m.tokens + added + userEst + slack + growth;
@@ -2561,9 +2580,7 @@ function refreshPacingModeUI() {
 
 async function maybeSummarizeTurns() {
     const s = getSettings();
-    if (!s.enabled) return;
-    if (s.pauseSummarization) return;
-    if (isSummarizing) return;
+    if (!canRunAutomaticSummarization({ enabled: s.enabled, paused: s.pauseSummarization, isSummarizing })) return;
 
     const { chat } = SillyTavern.getContext();
     const store = getChatStore();
@@ -3927,10 +3944,11 @@ function bindUIEvents() {
             );
         } else {
             toastr.info(
-                'Summarization resumed. Will process new turns automatically.',
+                'Summarization resumed. Checking the current chat for pending turns.',
                 TOAST_TITLE,
                 { timeOut: TUNING.toastMedium }
             );
+            scheduleSummarization();
         }
     });
 
