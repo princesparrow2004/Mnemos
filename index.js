@@ -1166,7 +1166,10 @@ function memoryMacroInChat(chat) {
 function isLiveTurn(chat, idx) {
     const m = chat[idx];
     if (!m || m.extra?.sc_ghosted) return false;
-    if (isPinned(m) && idx <= getChatStore().summarizedUpTo) return false;
+    const summarizedUpTo = getChatStore().summarizedUpTo;
+    // Preserve macro-pinned behavior for already-covered messages, but never
+    // inspect message text at or beyond the pointer (those are future batches).
+    if (idx <= summarizedUpTo && (m.extra?.sc_pinned === true || hasMemoryMacro(m))) return false;
     return true;
 }
 
@@ -1174,11 +1177,12 @@ function getAssistantTurns(chat) {
     const turns = [];
     for (let i = 0; i < chat.length; i++) {
         const m = chat[i];
+        if (!m) continue;
         const isOurGhost = m.extra?.sc_ghosted === true;
         const isAssistant = !m.is_user && (!m.is_system || isOurGhost);
-        if (isAssistant && m.mes && m.mes.trim().length > 0) {
-            turns.push({ index: i, mes: m.mes, name: m.name || LABEL_ASSISTANT });
-        }
+        // Keep discovery metadata-only. Reading m.mes here eagerly touches the
+        // entire backlog before Catch-Up has processed its first batch.
+        if (isAssistant) turns.push({ index: i });
     }
     return turns;
 }
@@ -1187,8 +1191,9 @@ function getVisibleAssistantTurns(chat) {
     const turns = [];
     for (let i = 0; i < chat.length; i++) {
         const m = chat[i];
-        if (!m.is_user && !m.is_system && !m.extra?.sc_ghosted && m.mes && m.mes.trim().length > 0) {
-            turns.push({ index: i, mes: m.mes, name: m.name || LABEL_ASSISTANT });
+        if (m && !m.is_user && !m.is_system && !m.extra?.sc_ghosted) {
+            // Message text is read later, only when this index enters the batch.
+            turns.push({ index: i });
         }
     }
     return turns;
@@ -2722,7 +2727,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
             return true; // Return true so it doesn't think the cycle crashed
         }
 
-        const contextStr = withPinnedContext(buildFullContext(0), chat, endIdx);
+        const contextStr = buildFullContext(0); // Saved summary snippets only; never raw chat history.
 
         if (!silent) routineToast('info', `Summarizing ${batch.length} turn${batch.length > 1 ? 's' : ''}…`, TOAST_TITLE, {
             timeOut: TUNING.toastMedium,
@@ -2852,7 +2857,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         }
 
         trace('  About to call buildFullContext...');
-        const contextStr = withPinnedContext(buildFullContext(0), chat, endIdx);
+        const contextStr = buildFullContext(0); // Saved summary snippets only; never raw chat history.
         trace('  buildFullContext returned, length:', contextStr?.length ?? 'UNDEFINED');
 
         // estimateInputTokens expects the actual text, not a character-count number.

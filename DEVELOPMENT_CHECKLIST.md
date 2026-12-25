@@ -78,6 +78,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Calculate progress from the same pointer-aware eligible-turn plan used by the worker; recompute the plan on every loop iteration, count empty/covered skips, and log planned batch sizes. Force Summarize diagnostics now show raw message count, live assistant turns, `summarizedUpTo`, and saved snippet count.
 - [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
 - [x] Inspect token size per batch as well as turn count; implement a conservative ~30,000-token estimated input ceiling across passage, memory context, and summarizer prompts. Oversized multi-turn batches are reduced and replanned; a one-turn passage above the ceiling is refused before the provider request.
+- [x] Make assistant-turn discovery metadata-only: it records message indices without reading/copying message text or speaker names from later batches. The batch worker builds the passage only through the current batch's final index, then estimates and sends only that batch. Live-turn filtering uses metadata for future indices and limits macro-text checks to indices at/below the already-saved coverage pointer, preserving macro-pinned behavior without touching later batches.
+- [x] Restrict summarizer `contextStr` to `buildFullContext(0)`, which serializes saved snippet text from `store.layers` only. Catch-up and normal batch summarization no longer wrap it with raw pinned chat messages.
+- [x] Enforce strict sequential catch-up: await the current batch's provider result, append its snippet, advance coverage, persist the chat store, and finish source hiding/persistence before the loop discovers/builds the next batch. Regression tests assert metadata-only discovery, summary-only context, bounded passage construction, and save-before-next-batch ordering.
+- [ ] Validate on a large real chat that Batch #2 text is not accessed until Batch #1 has completed persistence; automated source-contract tests cannot replace live SillyTavern/device validation.
 
 ## Agreed next change — provider quota errors and catch-up failure handling
 
@@ -262,3 +266,13 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Add regression tests for nested cause chains, quota classification, and fractional retry delays.
 - [ ] Verify PR #10 CI passes with both the token-estimation and nested quota-retry regressions, then merge the complete change into \`main\`.
 - [ ] Live-test Gemini 3.5 Flash Lite catch-up and confirm retry timing and safe batch retention on-device.
+
+
+## Work log — sequential catch-up batch isolation
+
+- Verified `buildFullContext(0)` reads only saved snippet text from `store.layers`; it does not traverse the raw chat array.
+- Changed both normal and catch-up summarization to pass summary-only context directly, without appending raw pinned chat messages.
+- Changed assistant-turn discovery to collect indices only. Live-turn filtering never reads text at or beyond the saved `summarizedUpTo` pointer; macro-pinned behavior is retained for already-covered messages.
+- The catch-up worker builds/estimates/sends only the oldest batch's bounded passage. The loop awaits the worker's provider response, summary save, coverage update, ghosting, and persistence before starting the next iteration.
+- Added regression tests for the above contracts. GitHub Actions PR run #172 passed: 52 tests, 0 failures; runtime syntax checks for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs` passed.
+- Live validation on the user's large SillyTavern chat remains pending; no real-device result is claimed.
