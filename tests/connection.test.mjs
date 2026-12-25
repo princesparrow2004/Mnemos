@@ -499,3 +499,55 @@ test('nested quota wording is retryable even without a structured status code', 
     assert.equal(classifyConnectionError(wrapped).retryable, true);
     assert.equal(classifyConnectionError(wrapped).status, 429);
 });
+
+
+test('catch-up turn discovery is metadata-only and does not read future message text', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const start = source.indexOf('function getAssistantTurns(chat)');
+    const end = source.indexOf('function getVisibleAssistantTurns(chat)', start);
+    assert.ok(start >= 0 && end > start);
+    const discovery = source.slice(start, end);
+    assert.match(discovery, /turns\.push\(\{ index: i \}\)/);
+    assert.doesNotMatch(discovery, /\.mes\b|\.name\b/);
+
+    const visibleStart = end;
+    const visibleEnd = source.indexOf('\n}', visibleStart) + 2;
+    const visibleDiscovery = source.slice(visibleStart, visibleEnd);
+    assert.match(visibleDiscovery, /turns\.push\(\{ index: i \}\)/);
+    assert.doesNotMatch(visibleDiscovery, /\.mes\b|\.name\b/);
+});
+
+test('summarizer context contains saved summaries only, not raw chat or pinned messages', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const start = source.indexOf('function buildFullContext(downToLayer = 0)');
+    const end = source.indexOf('// ─── Prompt Toggle Management', start);
+    assert.ok(start >= 0 && end > start);
+    const builder = source.slice(start, end);
+    assert.match(builder, /store\.layers/);
+    assert.match(builder, /parts\.push\(sn\.text\)/);
+    assert.doesNotMatch(builder, /SillyTavern\.getContext|chat\[|buildPassageFromRange/);
+    assert.equal((source.match(/const contextStr = buildFullContext\(0\); \/\/ Saved summary snippets only; never raw chat history\./g) || []).length, 2);
+    assert.doesNotMatch(source, /const contextStr = withPinnedContext\(buildFullContext\(0\)/);
+});
+
+test('catch-up awaits and persists one bounded batch before discovering the next batch text', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const workerStart = source.indexOf('async function summarizeOneBatchFromTurns(');
+    const workerEnd = source.indexOf('// ─── Core: Catchup Processing', workerStart);
+    assert.ok(workerStart >= 0 && workerEnd > workerStart);
+    const worker = source.slice(workerStart, workerEnd);
+    assert.match(worker, /buildPassageFromRange\(chat, passageStart, endIdx\)/);
+    assert.match(worker, /const summarizerInput = \[[\s\S]*?storyTxt,[\s\S]*?contextStr,[\s\S]*?\]\.join\('\n'\)/);
+    assert.match(worker, /await callSummarizer\(storyTxt, contextStr\)/);
+    assert.ok(worker.indexOf('await callSummarizer(storyTxt, contextStr)') < worker.indexOf('store.layers[0].push'));
+    assert.ok(worker.indexOf('store.layers[0].push') < worker.indexOf('await saveChatStore()'));
+    assert.match(worker, /await saveChatStore\(\);[\s\S]*?await ghostMessagesUpTo\(endIdx, passageStart\)[\s\S]*?await saveChatStore\(\);[\s\S]*?return true/);
+
+    const loopStart = source.indexOf('async function runCatchup(');
+    const loopEnd = source.indexOf('// ─── Catch-Up Dialog', loopStart);
+    assert.ok(loopStart >= 0 && loopEnd > loopStart);
+    const loop = source.slice(loopStart, loopEnd);
+    assert.match(loop, /const allAssistantTurns = getAssistantTurns\(chat\)/);
+    assert.match(loop, /await summarizeOneBatchFromTurns\(currentVisible/);
+    assert.ok(loop.indexOf('await summarizeOneBatchFromTurns(currentVisible') > loop.indexOf('const allAssistantTurns = getAssistantTurns(chat)'));
+});
