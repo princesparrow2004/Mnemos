@@ -14,6 +14,16 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
 - [ ] **Permanent UI/documentation parity rule:** Whenever runtime behavior, defaults, constraints, or feature scope changes, search and update every related settings label, helper text, tooltip, dialog, notification, and user-facing document in the same change. Before marking work complete or merging, compare the user-visible copy against the actual implementation and add regression coverage for important contractual wording. Never leave descriptions that claim disabled behavior is still active.
 
+## Agreed feature — three-section summarizer context with bounded recent raw history
+
+- [ ] Add a configurable Recent Raw History Window under Summarization Pacing (default 1 completed preceding batch; 0 disables; bounded maximum 5).
+- [ ] Keep the outbound prompt explicitly divided into long-term saved summaries, recent raw history, and the current passage. Exclude every active summary whose source span overlaps the raw-history window so the same events are not represented twice.
+- [ ] Persist only successfully completed batch source ranges; expose raw messages only from those committed ranges and only after the previous batch's summary, coverage, and chat metadata are saved.
+- [ ] Keep batch discovery metadata-only and sequential; never inspect future batch text or make failed/incomplete batches eligible as history.
+- [ ] Count all three sections and prompts against the 30,000-token ceiling. When necessary, drop the oldest raw-history batch first while preserving the immediate predecessor, then reduce the active batch; refuse an oversized one-turn request.
+- [ ] Add regression tests for default/zero/multiple windows, exact immediate-predecessor selection, summary/raw overlap exclusion, completed-only persistence, future/failed batch isolation, three-section prompt labels, and budget trimming.
+- [ ] Run all syntax checks and the complete Node suite, then merge to main only after CI passes.
+
 ## Agreed next change — correct Connection Profile settings descriptions
 
 - [x] Updated every Connection Profile description to state that the profile supplies provider, endpoint, API key, and model only; Mnemos sends only its own summarization instructions and chat history, with SillyTavern preset and instruct injection disabled.
@@ -276,3 +286,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - The catch-up worker builds/estimates/sends only the oldest batch's bounded passage. The loop awaits the worker's provider response, summary save, coverage update, ghosting, and persistence before starting the next iteration.
 - Added regression tests for the above contracts. GitHub Actions PR run #172 passed: 52 tests, 0 failures; runtime syntax checks for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs` passed.
 - Live validation on the user's large SillyTavern chat remains pending; no real-device result is claimed.
+
+
+## Work log — three-section summarizer context and recent raw history
+
+- Added the Recent Raw History Window setting under Summarization Pacing (default 1 completed batch; 0 disables; selectable up to 5).
+- Chat metadata retains a bounded tail of completed source ranges. A range is recorded only after the summarizer returns a non-empty result; catch-up persists the summary, coverage pointer, and range before the next batch is allowed to run.
+- Each summarizer request now separates older saved summaries, raw messages from the selected completed preceding batch window, and the active passage. Any saved snippet whose source span overlaps the raw window is omitted from long-term context, preventing the previous batch from appearing twice as both raw dialogue and summary.
+- The request budget includes recent raw history. If the request exceeds 30,000 estimated tokens, the oldest raw-history batch is dropped first; only then is the active multi-turn batch reduced. An oversized one-turn request is not sent.
+- Regression coverage added for range selection, overlap exclusion, setting defaults/UI, three-section prompt labels, and sequential persistence. CI verification pending.
