@@ -65,7 +65,7 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [x] **Legacy settings migration implemented; verification pending.** `getSettings()` now copies `extensionSettings.summaryception` to `extensionSettings.mnemos` only when the Mnemos key is absent, keeps the original key, fills missing defaults, and schedules ST settings persistence. Add automated tests for fresh installs, legacy-only installs, and both keys already present.
 - [x] **Legacy chat metadata migration implemented; verification pending.** `getChatStore()` copies `chatMetadata.summaryception` to `chatMetadata.mnemos` only when the Mnemos key is absent, preserves the old namespace, and saves metadata. Add tests for legacy-only chats, existing Mnemos stores, malformed metadata, and reload persistence.
 - [x] **Legacy macro compatibility restored.** Both `{{mnemos}}` and `{{summaryception}}` are recognized by the memory marker matcher; verify replacement/stripping behavior in live prompt construction and add regression tests.
-- [x] **Full Connection Profile response logging removed.** The raw response is no longer logged. Automated/static regression coverage should ensure this sensitive response is not reintroduced; remaining connection warnings/errors still need a broader credential/content exposure review.
+- [ ] **Unexpected Connection Profile response preview still exposes content.** Although the full raw-response log was removed, the unexpected-object branch still logs a JSON preview (up to 500 characters) and embeds another preview (up to 200 characters) in the thrown error. Remove both previews and test that provider response content never reaches logs/errors.
 - [ ] **The extension has no visible automated test suite in the audited root files.** The repository root shown in the available file inventory contains the runtime files, manifest, and license; no test files or test runner configuration were present in that inventory. Establish automated tests for pure logic and migration before expanding functionality.
 
 ### Confirmed from source — medium priority
@@ -116,3 +116,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [x] Full Connection Profile response logging removed.
 - [ ] Automated regression tests for all four changes.
 - [ ] Live SillyTavern upgrade/reload validation using disposable chat copies.
+
+
+### Additional confirmed finding — 2026-12-25
+
+- [ ] **Connection Profile unexpected-response branch leaks response content.** `connectionutil.js` serializes an unexpected response object and includes a preview in both `console.warn` and `ConnectionError` text. This remained after the earlier raw-response log removal. Fix and add a regression test that asserts response content is absent from logs and error messages.
