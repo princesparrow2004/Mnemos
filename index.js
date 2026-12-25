@@ -2088,9 +2088,9 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentR
     const hasLongTermSection = promptTemplate.includes('<long_term_summary_context>');
     const contextValue = hasLongTermSection
         ? (contextStr || EMPTY_CONTEXT)
-        : `<long_term_summary_context>\\n${contextStr || EMPTY_CONTEXT}\\n</long_term_summary_context>`;
+        : `<long_term_summary_context>\n${contextStr || EMPTY_CONTEXT}\n</long_term_summary_context>`;
     const hasCurrentSection = promptTemplate.includes('<current_passage>');
-    const storyValue = hasCurrentSection ? storyTxt : `<current_passage>\\n${storyTxt}\\n</current_passage>`;
+    const storyValue = hasCurrentSection ? storyTxt : `<current_passage>\n${storyTxt}\n</current_passage>`;
     let prompt = promptTemplate
         .replace('{{player_name}}', getPlayerName())
         .replace('{{context_str}}', contextValue)
@@ -2099,10 +2099,10 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentR
     // Custom/legacy prompts may not yet have the new placeholder. Still provide
     // the raw-history section separately, immediately before the current passage.
     if (!promptTemplate.includes('{{recent_raw_history}}')) {
-        const rawSection = `<recent_raw_history>\\n${recentRawHistoryStr}\\n</recent_raw_history>\\n\\n`;
+        const rawSection = `<recent_raw_history>\n${recentRawHistoryStr}\n</recent_raw_history>\n\n`;
         const currentStart = prompt.indexOf('<current_passage>');
         if (currentStart >= 0) prompt = prompt.slice(0, currentStart) + rawSection + prompt.slice(currentStart);
-        else prompt += `\\n\\n${rawSection}`;
+        else prompt += `\n\n${rawSection}`;
     }
 
     log('── Summarizer Call ──');
@@ -2936,7 +2936,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         trace('  Long-term context length:', contextStr?.length ?? 'UNDEFINED');
         trace('  Recent raw history length:', recentRawHistoryStr?.length ?? 'UNDEFINED');
         let summarizerInput = [contextStr, recentRawHistoryStr, storyTxt,
-            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\\n');
+            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
         let estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         // Drop the oldest raw batch first; preserve the immediate predecessor whenever it fits.
         while (estimatedInputTokens > TUNING.maxBatchInputTokens && historyWindow > 0) {
@@ -2945,7 +2945,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
             contextStr = batchContext.longTermSummaryContext;
             recentRawHistoryStr = batchContext.recentRawHistory;
             summarizerInput = [contextStr, recentRawHistoryStr, storyTxt,
-                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\\n');
+                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
             estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         }
         trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);        trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
