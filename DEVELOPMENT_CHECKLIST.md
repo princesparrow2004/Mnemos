@@ -87,6 +87,14 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Improve user-facing quota notifications so they distinguish provider rate limits from invalid Connection Profile configuration and explain when retry will occur.
 - [x] Add regression tests for wrapped Gemini 429/quota errors, retry-delay extraction, true non-retryable profile failures, catch-up stop behavior, and safe notification text.
 
+## Agreed next change — SillyTavern 1.20.1 Connection Profile client-side failures
+
+- [ ] Verify the exact `ConnectionManagerRequestService.sendRequest(profileId, prompt, maxTokens, custom, overridePayload)` contract against SillyTavern 1.20.1; keep prompt-injection flags in argument four and provider overrides in argument five.
+- [ ] Keep `max_tokens` controlled only by the positional `maxTokens` argument; do not duplicate it in `overridePayload`.
+- [ ] Unwrap SillyTavern's `Error.cause` chain and surface the underlying client-side `Error.message` in Mnemos failure notifications, with credential redaction and no raw provider response bodies.
+- [ ] Add regression tests for the argument contract, nested cause reporting, and Gemini 3.5 Flash Lite profile generation.
+- [ ] Validate on the user's SillyTavern 1.20.1 + Google AI Studio Gemini 3.5 Flash Lite setup; confirm whether the failure occurs before a provider request and preserve pending batch coverage.
+
 ## Phase 5 — Connections and summarizer reliability
 
 - [x] Fixed retry-delay abort-listener cleanup; timer completion and abort both remove the listener, covered by Node regression tests.
@@ -228,3 +236,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - `updateUI()` was still calling `updatePassagePreview()` unconditionally. That calls `planNextBatch()`, which enumerates assistant turns across the entire open chat and builds/transforms the next passage. This work was happening during routine UI refreshes even when the user had not requested the preview.
 - Removed that automatic call. The existing “Next Turn Summary Input” Refresh button still computes the same preview on demand.
 - Added a regression test that routine `updateUI()` cannot call `updatePassagePreview()` and that the explicit Refresh button remains wired.
+
+
+## Work log — Connection Profile client-side error diagnosis
+
+- User clarified that the 429 log was from an earlier run. The later Force Summarize attempt emitted no outgoing request after local Gemma tokenizer initialization, indicating a client-side failure before Google was contacted.
+- Inspected SillyTavern tag 1.20.1 `public/scripts/extensions/shared.js`: `sendRequest(profileId, prompt, maxTokens, custom, overridePayload)` places `includePreset`/`includeInstruct` in the fourth argument and applies provider overrides from the fifth. ST wraps most processing errors as a generic `API request failed` and preserves the actionable exception in `Error.cause`.
+- Mnemos now unwraps that cause chain, classifies the underlying error, and includes its credential-redacted message in the failure notification. `max_tokens` is no longer duplicated in `overridePayload`; the positional `maxTokens` argument is authoritative.
+- Automated regression coverage added for the ST 1.20.1 call shape and cause-chain diagnostics. Live device validation is still required; no claim is made that the user's exact Gemini client-side failure is already resolved.
