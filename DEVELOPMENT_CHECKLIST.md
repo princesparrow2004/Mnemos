@@ -15,10 +15,18 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] **Permanent UI/documentation parity rule:** Whenever runtime behavior, defaults, constraints, or feature scope changes, search and update every related settings label, helper text, tooltip, dialog, notification, and user-facing document in the same change. Before marking work complete or merging, compare the user-visible copy against the actual implementation and add regression coverage for important contractual wording. Never leave descriptions that claim disabled behavior is still active.
 
 
+## Agreed change — raise catch-up per-request input ceiling to 100,000 tokens
+
+- [x] Raised the estimated per-request input ceiling from 30,000 to 100,000 tokens. The estimate includes the Regex-transformed passage, all saved summary context, and Mnemos's system/user prompts.
+- [x] Preserved adaptive batch sizing and message-boundary splitting; refuse a single-message segment only when its complete estimated request still exceeds 100,000 tokens, without advancing `summarizedUpTo` or ghosting it.
+- [x] Preserved provider retry/quota handling. The per-request ceiling is independent of Google's input-tokens-per-minute quota and must not be described as a provider quota.
+- [x] Added regression coverage for the 100,000-token threshold and values immediately above it. CI is running; merge remains gated on a passing result.
+- [ ] Validate on a copied large SillyTavern chat with Gemini 3.5 Flash Lite; automated estimates do not replace actual provider-token and quota validation.
+
 ## Agreed investigation — oversized first catch-up passage and Regex expansion
 
 - [x] Corrected the source diagnosis: the worker sends the contiguous range from `summarizedUpTo + 1` through the selected assistant turn, not necessarily the entire chat; a sparse assistant-turn list can nevertheless create a very large passage. Added numeric source-range and raw/post-Regex character diagnostics without logging message contents.
-- [x] Added raw and post-Regex character measurements. The existing 30,000-token estimated-input ceiling evaluates the transformed passage plus saved summary context and summarizer prompts, so Regex expansion is included in the refusal/splitting decision.
+- [x] Added raw and post-Regex character measurements. The existing estimated-input ceiling evaluates the transformed passage plus saved summary context and summarizer prompts, so Regex expansion is included in the refusal/splitting decision.
 - [x] Implemented recursive message-boundary segmentation for oversized one-turn ranges. Each prefix is summarized and persisted before the catch-up loop replans the suffix; `summarizedUpTo` and ghosting advance only after a non-empty summary. A one-message segment that still exceeds budget is refused without advancing coverage.
 - [x] Oversized single-message ranges retain the existing safe refusal path; no pointer advancement or ghosting occurs.
 - [x] Added regression checks for message-boundary splitting, save-before-pointer ordering, the 30,000-token guard, and numeric pre/post-Regex diagnostics. CI pending.
@@ -28,7 +36,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 - [x] Removed the Recent Raw History Window setting and all raw-history prompt placeholders, prompt-section guidance, and raw previous-batch reads.
 - [x] Restored the original two-part summarizer contract: saved summary context followed by the current passage. Normal and catch-up summarization both use `buildFullContext(0)` and the current batch only.
-- [x] Kept metadata-only turn discovery, strict sequential processing, save-before-next-batch ordering, failed/incomplete batch isolation, and the 30,000-token estimated-input ceiling.
+- [x] Kept metadata-only turn discovery, strict sequential processing, save-before-next-batch ordering, failed/incomplete batch isolation, and the 100,000-token estimated-input ceiling.
 - [x] Kept conservative source-range repair/remapping and completed-range persistence safeguards; no chat metadata or saved memories are reset or migrated.
 - [x] Updated regression tests to enforce summary-only context, the two-section prompt, sequential persistence, token budgeting, and conservative range handling.
 - [x] GitHub Actions PR run #246 passed: all three runtime syntax checks and 54/54 Node tests; PR #13 merged into dev (merge commit `5b9757338137e9e646c201be201f04455e7e4148`).
@@ -98,7 +106,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Verify in source that `summarizeOneBatchFromTurns()` selects at most `turnsPerSummary` eligible assistant turns and builds the passage only through the final selected assistant-message index. Added regression coverage for the planned batch sizes; live provider payload verification remains pending.
 - [x] Calculate progress from the same pointer-aware eligible-turn plan used by the worker; recompute the plan on every loop iteration, count empty/covered skips, and log planned batch sizes. Force Summarize diagnostics now show raw message count, live assistant turns, `summarizedUpTo`, and saved snippet count.
 - [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
-- [x] Inspect token size per batch as well as turn count; implement a conservative ~30,000-token estimated input ceiling across passage, memory context, and summarizer prompts. Oversized multi-turn batches are reduced and replanned; a one-turn passage above the ceiling is refused before the provider request.
+- [x] Inspect token size per batch as well as turn count; implement a conservative ~100,000-token estimated input ceiling across passage, memory context, and summarizer prompts. Oversized multi-turn batches are reduced and replanned; a one-turn passage above the ceiling is refused before the provider request.
 - [x] Make assistant-turn discovery metadata-only: it records message indices without reading/copying message text or speaker names from later batches. The batch worker builds the passage only through the current batch's final index, then estimates and sends only that batch. Live-turn filtering uses metadata for future indices and limits macro-text checks to indices at/below the already-saved coverage pointer, preserving macro-pinned behavior without touching later batches.
 - [x] Restrict summarizer `contextStr` to `buildFullContext(0)`, which serializes saved snippet text from `store.layers` only. Catch-up and normal batch summarization no longer wrap it with raw pinned chat messages.
 - [x] Enforce strict sequential catch-up: await the current batch's provider result, append its snippet, advance coverage, persist the chat store, and finish source hiding/persistence before the loop discovers/builds the next batch. Regression tests assert metadata-only discovery, summary-only context, bounded passage construction, and save-before-next-batch ordering.
@@ -354,3 +362,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Verify the SillyTavern Connection Profile provider's actual Gemini request shape and perform a live request where credentials/model access are available; automated payload tests alone do not prove endpoint acceptance.
 
 Implementation note: source review found the original Gemini BLOCK_NONE quick-action handler did not copy `profileGeminiSafetyMode` back into saved settings or update the selector, so the button could appear to work without changing the outgoing payload. The handler now persists and reflects both safety quick actions. Regression coverage checks this wiring. CI pending; live provider acceptance remains unverified.
+
+
+## Work log — 2026-12-25: catch-up request ceiling
+
+- Agreed to raise the per-request estimated input ceiling from 30,000 to 100,000 tokens because each summarizer request includes all saved summary context as well as the current passage and Mnemos prompts.
+- Keep provider input-tokens-per-minute quota handling separate; this change does not bypass, disable, or redefine provider rate limits.
+- Implementation and regression/CI verification are tracked in the dedicated change section above.

@@ -84,7 +84,7 @@ const TUNING = Object.freeze({
 
     // ── Token-Aware Pacing (#25) ───────────────────────────────────
     charsPerTokenEstimate:    3.5,      // fallback when SillyTavern's tokenizer isn't available
-    maxBatchInputTokens:      30_000,   // conservative passage + context + prompt input ceiling per summarizer request
+    maxBatchInputTokens:      100_000,  // estimated passage + all saved summary context + prompts per request
     tokenCacheMaxEntries:     5000,     // per-text token counts kept before the cache is cleared
     tokensPerPromptMessage:   3,        // chat-completion overhead per message, only if SillyTavern's own per-message count fails
     promptCountConcurrency:   16,       // chat-completion messages counted at once through SillyTavern's tokenizer endpoint
