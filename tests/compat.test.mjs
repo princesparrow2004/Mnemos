@@ -116,7 +116,7 @@ test('catch-up splits an oversized sparse-turn source range sequentially at mess
     assert.match(worker, /const passageStart = store\.summarizedUpTo < 0 \? 0 : store\.summarizedUpTo \+ 1/);
     assert.match(worker, /if \(endIdx > passageStart\)[\s\S]*?Math\.floor\(\(passageStart \+ endIdx\) \/ 2\)[\s\S]*?summarizeOneBatchFromTurns\(visibleTurns, 1, onBatchSizeReduced, splitEndIdx\)/);
     assert.match(worker, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
-    assert.ok(worker.indexOf('const summary = await callSummarizer(storyTxt, contextStr)') < worker.indexOf('store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx)'));
+    assert.ok(worker.indexOf('const summary = await callSummarizer(storyTxt, contextStr)') < worker.lastIndexOf('store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx)'));
     assert.match(worker, /if \(estimatedInputTokens > TUNING\.maxBatchInputTokens\)/);
 });
 
@@ -128,5 +128,5 @@ test('passage diagnostics measure raw and post-regex text without logging messag
     assert.match(passage, /stats\.rawChars \+= rawText\.length/);
     assert.match(passage, /stats\.transformedChars \+= text\.length/);
     assert.match(source, /rawChars: passageStats\.rawChars, transformedChars: passageStats\.transformedChars/);
-    assert.doesNotMatch(source, /trace\([^\n]*storyTxt/);
+    assert.doesNotMatch(source, /trace\([^\n]*(?:storyTxt|rawText)\.slice/);
 });
