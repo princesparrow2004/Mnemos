@@ -407,6 +407,7 @@ test('conservative input estimate catches oversized 100k-token passages', () => 
     assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
     assert.equal(estimateInputTokens('x'.repeat(90000), 3), 30000);
     assert.equal(estimateInputTokens('', 3), 0);
+    assert.equal(estimateInputTokens('漢字', 3), 2);
 });
 
 test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn batches', async () => {
@@ -414,6 +415,8 @@ test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn bat
     assert.match(source, /maxBatchInputTokens:\s+30_000/);
     assert.match(source, /estimateInputTokens\(promptChars, 3\)/);
     assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
+    assert.match(source, /onBatchSizeReduced\(reducedSize\)/);
+    assert.match(source, /totalBatches = Math\.max\(alreadyProcessed \+ 1, alreadyProcessed \+ Math\.ceil\(currentPlan\.overflow \/ reducedBatchSize\)\)/);
     assert.match(source, /single assistant turn is too large[\s\S]*?It was not sent/);
     assert.match(source, /result === BATCH_INPUT_TOO_LARGE/);
 });
