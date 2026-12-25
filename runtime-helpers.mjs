@@ -120,3 +120,28 @@ export function createAsyncWorkGuard({ getChatId, isEnabled }) {
         },
     };
 }
+
+
+/** Conservative fallback when SillyTavern has not supplied a usable prompt measurement. */
+export function estimateContextOverflow({ chatTokens, budget, nextUserTokens = 50, reserveRatio = 0.2, slackRatio = 0.01 }) {
+    const safeBudget = Math.max(0, Number(budget) || 0);
+    const history = Math.max(0, Number(chatTokens) || 0);
+    const nextUser = Math.max(50, Number(nextUserTokens) || 0);
+    const reserve = Math.ceil(safeBudget * Math.max(0, Number(reserveRatio) || 0));
+    const slack = Math.ceil(safeBudget * Math.max(0, Number(slackRatio) || 0));
+    const projected = history + nextUser + reserve + slack;
+    return {
+        last: history,
+        next: projected,
+        reserve,
+        free: safeBudget - history,
+        willOverflow: projected > safeBudget,
+        dropped: 0,
+        estimated: true,
+    };
+}
+
+/** Shared gate for automatic work; manual Force Summarize intentionally bypasses pause. */
+export function canRunAutomaticSummarization({ enabled, paused, isSummarizing }) {
+    return !!enabled && !paused && !isSummarizing;
+}
