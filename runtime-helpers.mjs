@@ -204,3 +204,33 @@ export function applyProfileQuickMode(settings = {}, mode) {
     if (mode === 'reasoning-none') return { ...settings, profileReasoningMode: 'none' };
     return { ...settings };
 }
+
+
+/**
+ * Plan catch-up from the exact same eligible assistant-turn set consumed by
+ * the batch worker. Raw chat message counts are intentionally not used:
+ * each turn is one eligible assistant message, and already-covered indices
+ * are excluded even if a message was manually unhidden in the UI.
+ */
+export function planCatchupBatches({ turns, summarizedUpTo = -1, keepTurns = 0, turnsPerBatch = 1 } = {}) {
+    const pointer = Number.isInteger(summarizedUpTo) ? summarizedUpTo : -1;
+    const keep = Math.max(0, Math.floor(Number(keepTurns) || 0));
+    const batchSize = Math.max(1, Math.floor(Number(turnsPerBatch) || 1));
+    const eligible = (Array.isArray(turns) ? turns : [])
+        .filter(turn => Number.isInteger(turn?.index) && turn.index > pointer);
+    const overflow = Math.max(0, eligible.length - keep);
+    const batchSizes = [];
+    for (let remaining = overflow; remaining > 0; remaining -= batchSize) {
+        batchSizes.push(Math.min(batchSize, remaining));
+    }
+    return {
+        eligibleCount: eligible.length,
+        keepTurns: Math.min(keep, eligible.length),
+        overflow,
+        batchSize,
+        totalBatches: batchSizes.length,
+        batchSizes,
+        firstEligibleIndex: eligible[0]?.index ?? null,
+        lastEligibleIndex: eligible.at(-1)?.index ?? null,
+    };
+}
