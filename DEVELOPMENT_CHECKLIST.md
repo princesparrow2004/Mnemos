@@ -16,12 +16,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 0 — Upgrade safety (do before feature work)
 
-- [x] Implemented a one-time, copy-only migration from `extensionSettings.summaryception` to `extensionSettings.mnemos`; legacy settings remain intact. Automated regression coverage still pending.
-- [x] Implemented a per-chat, copy-only migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; original metadata remains intact and the copied store is persisted. Automated regression coverage still pending.
-- [x] Restored compatibility with both `{{summaryception}}` and `{{mnemos}}` memory markers. Automated regression coverage still pending.
+- [x] Implemented a one-time, copy-only migration from `extensionSettings.summaryception` to `extensionSettings.mnemos`; legacy settings remain intact. Copy semantics and runtime call-site wiring are covered by automated regression tests; live SillyTavern upgrade validation remains pending.
+- [x] Implemented a per-chat, copy-only migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; original metadata remains intact and the copied store is persisted. Copy semantics and runtime call-site wiring are covered by automated regression tests; live SillyTavern upgrade validation remains pending.
+- [x] Restored compatibility with both `{{summaryception}}` and `{{mnemos}}` memory markers. Recognition and stripping behavior are covered by automated regression tests; live prompt construction validation remains pending.
 - [x] Removed the full Connection Profile response log to prevent chat/provider response contents from being written to the console.
-- [x] Add automated regression tests for settings/chat namespace copy behavior, collision handling, malformed legacy data, macro recognition/stripping, runtime helper wiring, and connection-log privacy. GitHub Actions passed on 2026-12-25 (8 tests).
-- [x] Establish a minimal Node.js built-in test runner without adding runtime dependencies; keep test-only tooling out of the SillyTavern runtime path.
+- [x] Added automated regression tests for settings/chat namespace copy behavior, collision handling, malformed legacy data, macro recognition/stripping, runtime helper wiring, and connection-log privacy. GitHub Actions passed on 2026-12-25 (8 tests).
+- [x] Established a minimal Node.js built-in test runner without adding runtime dependencies; keep test-only tooling out of the SillyTavern runtime path.
 
 ## Phase 1 — Baseline and identity
 
