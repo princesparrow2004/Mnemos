@@ -750,7 +750,15 @@ async function repairIfBranched() {
         // Recalculate summarizedUpTo from what's still covered
         const ends = store.layers.flatMap(l => (l || []).map(sn => spanOf(sn)?.[1])).filter(Number.isInteger);
         store.summarizedUpTo = ends.length ? Math.max(...ends) : Math.min(oldSummarizedUpTo, chatLength - 1);
-        if (clipped) setTimeout(() => resummarizeStaleSnippets().then(() => { updateInjection(); updateUI(); }), 0);
+        if (clipped) {
+            const token = asyncWorkGuard.capture();
+            setTimeout(() => {
+                if (!asyncWorkGuard.isCurrent(token)) return;
+                resummarizeStaleSnippets(token).then(() => {
+                    if (asyncWorkGuard.isCurrent(token)) { updateInjection(); updateUI(); }
+                }).catch(err => { if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Branch repair regeneration failed:', err?.message || err); });
+            }, 0);
+        }
 
         // Trim ghostedIndices to only include valid indices
         if (store.ghostedIndices) {
@@ -1756,8 +1764,7 @@ async function onMessageEdited() {
         deletionTally.keptEdited = (deletionTally.keptEdited || 0) + r.keptEdited;
         deletionTally.deeperChanged += r.deeperChanged;
         updateUI();
-        clearTimeout(deletionTimer);
-        deletionTimer = setTimeout(finishDeletionRepair, TUNING.deletionSettleDelay);
+        scheduleDeletionRepair();
     } catch (e) {
         console.error(LOG_PREFIX, 'Edit check failed:', e);
     }
@@ -1870,6 +1877,16 @@ async function resummarizeSnippet(sn, chat, store, workToken = asyncWorkGuard.ca
 // every deletion but the toast and any re-summarizing wait until it settles.
 let deletionTally = null;
 let deletionTimer = null;
+function scheduleDeletionRepair() {
+    clearTimeout(deletionTimer);
+    const token = asyncWorkGuard.capture();
+    deletionTimer = setTimeout(() => {
+        if (!asyncWorkGuard.isCurrent(token)) return;
+        finishDeletionRepair(token).catch(err => {
+            if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Delayed deletion repair failed:', err?.message || err);
+        });
+    }, TUNING.deletionSettleDelay);
+}
 
 async function onChatMutated() {
     if (!getSettings().enabled) { snapshotChat(); return; }
@@ -1882,14 +1899,14 @@ async function onChatMutated() {
         deletionTally.deeperChanged += result.deeperChanged;
         updateInjection();
         updateUI();
-        clearTimeout(deletionTimer);
-        deletionTimer = setTimeout(finishDeletionRepair, TUNING.deletionSettleDelay);
+        scheduleDeletionRepair();
     } catch (e) {
         console.error(LOG_PREFIX, 'Deletion reconcile failed:', e);
     }
 }
 
-async function finishDeletionRepair() {
+async function finishDeletionRepair(workToken = asyncWorkGuard.capture()) {
+    if (!asyncWorkGuard.isCurrent(workToken)) return;
     const tally = deletionTally || { removed: 0, deep: 0, deeperChanged: 0 };
     deletionTally = null;
     const stale = activeStaleLeaves(getChatStore()).length;
@@ -1905,10 +1922,9 @@ async function finishDeletionRepair() {
     if (parts.length) {
         routineToast('info', `Messages ${what} — ${parts.join('; ')}.`, TOAST_TITLE, { timeOut: TUNING.toastLong });
     }
-    if (stale) {
-        await resummarizeStaleSnippets();
-        updateInjection();
-        updateUI();
+    if (stale && asyncWorkGuard.isCurrent(workToken)) {
+        await resummarizeStaleSnippets(workToken);
+        if (asyncWorkGuard.isCurrent(workToken)) { updateInjection(); updateUI(); }
     }
 }
 
@@ -2321,12 +2337,12 @@ function onGenerationStartedMeasure(type, _params, dryRun) {
 async function recordPromptMeasure(count) {
     const pending = measurePending;
     measurePending = null;
-    if (!pending || pending.chatId !== currentChatId()) return;
+    const measureToken = asyncWorkGuard.capture();
+    if (!pending || pending.chatId !== currentChatId() || !asyncWorkGuard.isCurrent(measureToken)) return;
     const { chat } = SillyTavern.getContext();
     const chatLen = chat.length;
     const nonSystem = chat.filter(inPrompt).length;
     // SillyTavern records how many chat messages fit right after this event.
-    const measureToken = asyncWorkGuard.capture();
     setTimeout(() => {
         if (!asyncWorkGuard.isCurrent(measureToken) || !promptMeasure || promptMeasure.chatLen !== chatLen) return;
         const id = Number(SillyTavern.getContext().chatMetadata?.lastInContextMessageId);
@@ -2339,8 +2355,10 @@ async function recordPromptMeasure(count) {
         // A continue's prompt already holds the start of the message being continued.
         if (measure.type === 'continue' && chat[chatLen - 1] && inPrompt(chat[chatLen - 1])) measure.partialTokens = await messageTokens(chat[chatLen - 1]);
         measure.tokens = await count();
+        if (!asyncWorkGuard.isCurrent(measureToken)) { measure.stale = true; return; }
         measure.counted = true;
         await recordPromptGrowth(prev, measure, chat);
+        if (!asyncWorkGuard.isCurrent(measureToken)) measure.stale = true;
     })().catch(err => {
         measure.stale = true;   // no usable size: predict nothing rather than predict from 0
         log('Prompt measurement failed:', err?.message || err);
@@ -4842,7 +4860,13 @@ async function fetchProfilesFallback(selectElement, currentValue) {
     eventSource.on(event_types.MESSAGE_DELETED, onChatMutated);
     eventSource.on(event_types.MESSAGE_SENT, onChatMutated);   // also catches inserted messages
     for (const ev of [event_types.MESSAGE_EDITED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_SWIPED]) {
-        if (ev) eventSource.on(ev, () => setTimeout(onMessageEdited, 0));
+        if (ev) eventSource.on(ev, () => {
+            const token = asyncWorkGuard.capture();
+            setTimeout(() => {
+                if (!asyncWorkGuard.isCurrent(token)) return;
+                onMessageEdited().catch(err => { if (asyncWorkGuard.isCurrent(token)) console.error(LOG_PREFIX, 'Delayed edit check failed:', err?.message || err); });
+            }, 0);
+        });
     }
     for (const ev of [event_types.CHARACTER_MESSAGE_RENDERED, event_types.USER_MESSAGE_RENDERED]) {
         if (ev) eventSource.on(ev, () => refreshPinButtons());
