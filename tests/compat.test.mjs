@@ -63,3 +63,13 @@ test('Connection Profile diagnostics never expose raw provider response content'
     assert.doesNotMatch(source, /JSON\.stringify\(raw\)/);
     assert.doesNotMatch(source, /logPreviewLength|Preview:/i);
 });
+
+test('runtime uses the tested migration and marker helpers at both storage boundaries', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /copyLegacyNamespace\(extensionSettings,\s*'summaryception',\s*MODULE_NAME\)/);
+    assert.match(source, /copyLegacyNamespace\(chatMetadata,\s*'summaryception',\s*MODULE_NAME\)/);
+    assert.match(source, /saveSettingsDebounced\(\)/);
+    assert.match(source, /ctx\.saveMetadata\(\)/);
+    assert.match(source, /hasMemoryMacroText\(m\?\.mes\)/);
+    assert.match(source, /stripMemoryMacroText\(text\)/);
+});
