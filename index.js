@@ -2814,7 +2814,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
             return true; // Return true so it doesn't think the cycle crashed
         }
 
-        let historyWindow = Math.max(0, Math.min(20, Number(s.recentRawHistoryWindow ?? 1) || 0));
+        let historyWindow = Math.max(0, Math.min(5, Number(s.recentRawHistoryWindow ?? 1) || 0));
         let batchContext = buildBatchPromptContext(chat, store, passageStart, historyWindow);
         let contextStr = batchContext.longTermSummaryContext;
         let recentRawHistoryStr = batchContext.recentRawHistory;
@@ -2964,7 +2964,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
             return BATCH_EMPTY_SKIP;
         }
 
-        let historyWindow = Math.max(0, Math.min(20, Number(s.recentRawHistoryWindow ?? 1) || 0));
+        let historyWindow = Math.max(0, Math.min(5, Number(s.recentRawHistoryWindow ?? 1) || 0));
         let batchContext = buildBatchPromptContext(chat, store, passageStart, historyWindow);
         let contextStr = batchContext.longTermSummaryContext;
         let recentRawHistoryStr = batchContext.recentRawHistory;
