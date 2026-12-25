@@ -193,3 +193,13 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Added a safety guard: if `summarizedUpTo` claims coverage but there are no saved summary snippets, Force Summarize stops without hiding or changing messages and explains the inconsistent metadata. Exact device cause remains unconfirmed until its chat metadata is inspected.
 - Added a conservative 30,000-token estimated input ceiling (ASCII at 3 chars/token, non-ASCII at least one token/code point) across passage, memory context, and prompts. Multi-turn batches shrink until under the ceiling; if one turn plus context still exceeds it, the provider request is not sent. The displayed total is recalculated when token-based splitting increases the number of batches.
 - Live device metadata and provider-payload verification remain open.
+
+
+## Agreed next investigation — Memory drawer freeze
+
+- [ ] Trace all work performed before and during opening the nested Memory drawer, including updateUI(), updateSnippetBrowser(), and recursive snippet lineage rendering.
+- [ ] Avoid building the full snippet browser while its drawer is closed; render or refresh it only when the user opens Memory or explicitly refreshes it.
+- [ ] Make archived snippet source trees lazy so collapsed lineage does not create a large DOM tree up front.
+- [ ] Ensure reopening the drawer after chat changes or snippet edits displays current data without stale references.
+- [ ] Add regression tests proving hidden Memory content is not rendered during routine updateUI() calls and lineage descendants are not eagerly expanded.
+- [ ] Keep all saved snippets, archives, and chat metadata unchanged; this is a UI-only performance fix.
