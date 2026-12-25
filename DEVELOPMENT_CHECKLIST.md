@@ -56,10 +56,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 5 — Connections and summarizer reliability
 
-- [ ] Fix retry-delay abort-listener cleanup and cover abort/resolve paths with Node regression tests.
-- [ ] Harden OpenAI-compatible endpoint URL normalization, structured connection error classification, and credential-safe errors/logs.
-- [ ] Include tokenizer/model identity in generic text-token cache keys and keep the startup version log synchronized with manifest.json.
-- [ ] Add automated Node regression coverage for retry cleanup, endpoint building, error classification, credential redaction, token-cache identity, and version consistency; run in CI.
+- [x] Fixed retry-delay abort-listener cleanup; timer completion and abort both remove the listener, covered by Node regression tests.
+- [x] Hardened OpenAI-compatible endpoint URL normalization, structured connection error classification, and credential-safe connection errors/logs.
+- [x] Added tokenizer/model identity to generic text-token cache keys and synchronized the startup version log with manifest.json through a shared version constant.
+- [x] Added Node regression coverage for retry cleanup, endpoint building, error classification, credential redaction, token-cache identity, and version consistency; CI also syntax-checks the runtime modules.
 
 - [ ] Test SillyTavern connection profiles and supported connection sources.
 - [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
@@ -100,3 +100,15 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Regression suite: node --test tests/*.test.mjs — 8 tests passed in GitHub Actions on 2026-12-25 (run #8; tested dev commit 2869da8).
 - Removed the remaining unexpected Connection Profile response previews from console warnings and thrown errors after the deeper privacy scan found them.
 - Extracted dependency-free compatibility helpers into compat.mjs; runtime migration and macro paths now use the same functions covered by tests.
+
+
+## Work log — connection reliability fixes
+
+- Replaced retry-delay abort listeners with a shared wait helper that removes listeners after either timer completion or abort.
+- Added URL normalization for OpenAI-compatible endpoints while preserving custom base paths, query strings, and already-complete endpoint paths; invalid/non-HTTP(S) URLs are rejected.
+- Replaced message-text heuristics with structured status/code classification for retryability and Connection Profile failures.
+- Removed provider response bodies from surfaced HTTP errors; redacted bearer tokens, URL credentials, query-string credentials, and configured API keys from connection diagnostics and retry logs.
+- Added tokenizer and model identity to generic text-token cache keys so counts cannot be reused across tokenizer/model changes.
+- Centralized the startup version string in version.mjs and added a CI assertion that it matches manifest.json.
+- Added tests/connection.test.mjs and CI syntax checks for index.js, connectionutil.js, and runtime-helpers.mjs.
+- GitHub Actions run #27 passed on 2026-12-25 (runtime syntax checks and Node tests). Live SillyTavern integration tests remain deliberately deferred; no live runtime claims are made.
