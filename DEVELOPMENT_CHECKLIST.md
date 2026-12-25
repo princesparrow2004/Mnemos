@@ -336,3 +336,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Verify on the user's Android/SillyTavern screen that the first, middle, and final choices are visible/reachable without changing summarization behavior or chat data.
 
 - Merged PR #16 into `main` as `d3e111fb878f1871118a01ed00f323e5a075212d`; GitHub Actions run #51778668358 passed all runtime syntax checks and the complete Node test suite, including the new mobile dialog regression test. Real-device confirmation remains pending.
+
+## Agreed change — replace Gemini No-Think with Gemini BLOCK_NONE
+
+- [ ] Remove the Gemini No-Think / `thinkingBudget: 0` mode and quick-apply control; retain the independent Reasoning: None option.
+- [ ] Add a separate Gemini safety mode with a one-click `Gemini BLOCK_NONE` action that sends `BLOCK_NONE` for every configurable Gemini safety category supported by the API.
+- [ ] Keep safety mode independent of reasoning mode and preserve existing user settings; legacy `gemini-no-think` values must no longer emit `thinkingBudget`.
+- [ ] Update all settings copy and add regression tests for the complete safety payload, independent reasoning configuration, and absence of the old thinkingBudget behavior.
+- [ ] Run the complete Node test suite and CI on `dev`; merge to `main` only after CI passes.
+
