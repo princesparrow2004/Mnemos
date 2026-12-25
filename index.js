@@ -3724,8 +3724,10 @@ function updateUI() {
 
         const preview = assembleSummaryBlock();
         $('#sc_preview').val(preview || '(empty — no summaries yet)');
-        updatePassagePreview();
 
+        // Building the Next Turn preview scans and transforms chat history.
+        // Do not do that during routine UI refreshes or drawer opening; the
+        // dedicated Refresh button computes it on demand.
         if (isMemoryDrawerOpen()) {
             updateSnippetBrowser();
             snippetBrowserDirty = false;
