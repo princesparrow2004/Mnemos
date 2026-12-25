@@ -535,10 +535,10 @@ test('summarizer context contains saved summaries only, not raw chat or pinned m
     assert.ok(start >= 0 && end > start);
     const builder = source.slice(start, end);
     assert.match(builder, /store\.layers/);
-    assert.match(builder, /parts\.push\(sn\.text\)/);
+    assert.match(builder, /collectNonOverlappingSummaryText\(sn, store\.archive, excludedRanges, seen\)/);
     assert.doesNotMatch(builder, /SillyTavern\.getContext|chat\[|buildPassageFromRange/);
     assert.match(source, /function buildFullContext\(downToLayer = 0, excludedRanges = \[\]\)/);
-    assert.match(source, /snippetOverlapsRanges\(sn, excludedRanges\)/);
+    assert.match(source, /collectNonOverlappingSummaryText\(sn, store\.archive, excludedRanges, seen\)/);
     assert.doesNotMatch(source, /const contextStr = withPinnedContext\(buildFullContext\(0\)/);
 });
 
