@@ -70,6 +70,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Added Node regression coverage for retry cleanup, endpoint building, error classification, credential redaction, token-cache identity, and version consistency; CI also syntax-checks the runtime modules.
 
 - [ ] Test SillyTavern connection profiles and supported connection sources.
+- [ ] Add independent Mnemos generation parameters for Connection Profile mode, with a disable toggle and Gemini No-Think / Reasoning None quick-apply modes; preserve the profile's provider, endpoint, credentials, and model.
 - [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
 - [ ] Verify credentials are not exposed in logs, exports, or UI text.
 - [ ] Test timeout, retry, malformed response, empty response, and interrupted-generation handling.
