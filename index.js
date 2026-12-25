@@ -483,11 +483,20 @@ function getChatStore() {
     return store;
 }
 
-function recordCompletedBatchRange(store, startIdx, endIdx) {
-    if (!Array.isArray(store.recentBatchRanges)) store.recentBatchRanges = [];
-    const last = store.recentBatchRanges[store.recentBatchRanges.length - 1];
-    if (!last || last[0] !== startIdx || last[1] !== endIdx) store.recentBatchRanges.push([startIdx, endIdx]);
-    store.recentBatchRanges = store.recentBatchRanges.slice(-20);
+async function recordCompletedBatchRange(store, startIdx, endIdx) {
+    const previous = Array.isArray(store.recentBatchRanges) ? store.recentBatchRanges : [];
+    const nextRanges = previous.slice();
+    const last = nextRanges[nextRanges.length - 1];
+    if (!last || last[0] !== startIdx || last[1] !== endIdx) nextRanges.push([startIdx, endIdx]);
+    store.recentBatchRanges = nextRanges.slice(-20);
+    try {
+        // A failed metadata write must not make an uncommitted range available
+        // from this in-memory chat store on a later summarization attempt.
+        await saveChatStore();
+    } catch (error) {
+        store.recentBatchRanges = previous;
+        throw error;
+    }
 }
 
 function buildBatchPromptContext(chat, store, currentStartIdx, requestedWindow) {
@@ -2842,13 +2851,13 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
         });
 
         store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx);
-        recordCompletedBatchRange(store, passageStart, endIdx);
         await ghostMessagesUpTo(endIdx, passageStart);
 
         log(`Layer 0 now has ${store.layers[0].length} snippets`);
 
         await maybePromoteLayer(0);
         await saveChatStore();
+        await recordCompletedBatchRange(store, passageStart, endIdx);
 
         try {
             const ctx = SillyTavern.getContext();
