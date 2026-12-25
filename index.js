@@ -463,9 +463,6 @@ function getChatStore() {
     if (!Array.isArray(store.layers)) store.layers = [];
     if (!Array.isArray(store.ghostedIndices)) store.ghostedIndices = [];
     if (!Array.isArray(store.recentBatchRanges)) store.recentBatchRanges = [];
-    store.recentBatchRanges = store.recentBatchRanges.filter(range =>
-        Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
-        && range[0] >= 0 && range[1] >= range[0] && range[1] <= store.summarizedUpTo).slice(-20);
     if (!store.archive || typeof store.archive !== 'object') store.archive = {};
     if (store.lineage !== LINEAGE_VERSION) migrateLineage(store);
 
@@ -479,6 +476,9 @@ function getChatStore() {
         store.summarizedUpTo = ends.length ? Math.max(...ends) : -1;
         log(`Store migration: summarizedUpTo was missing/invalid → derived ${store.summarizedUpTo}`);
     }
+    store.recentBatchRanges = store.recentBatchRanges.filter(range =>
+        Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
+        && range[0] >= 0 && range[1] >= range[0] && range[1] <= store.summarizedUpTo).slice(-20);
 
     return store;
 }
@@ -494,7 +494,7 @@ function buildBatchPromptContext(chat, store, currentStartIdx, requestedWindow) 
     const ranges = selectRecentBatchRanges(store.recentBatchRanges, currentStartIdx, requestedWindow);
     const longTermSummaryContext = buildFullContext(0, ranges);
     const recentRawHistory = ranges.map((range, index) => {
-        const passage = buildPassageFromRange(chat, range[0], range[1]);
+        const passage = buildPassageFromRange(chat, range[0], range[1], null, 'history');
         return passage.trim() ? `Completed previous batch ${index + 1} (messages ${range[0]}–${range[1]}):\n${passage}` : '';
     }).filter(Boolean).join('\n\n');
     return { ranges, longTermSummaryContext, recentRawHistory };
@@ -1253,7 +1253,7 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'sum
     const s = getSettings();
     const skipPinned = !!s.skipPinnedInSummaries;
     const useNames = s.useSpeakerNames !== false;
-    const useRegex = s.applyRegexToPassage !== false && !!regexEngine;
+    const useRegex = pick !== 'history' && s.applyRegexToPassage !== false && !!regexEngine;
     for (let i = startIdx; i <= endIdx; i++) {
         const m = chat[i];
         if (!m) continue;
@@ -1264,7 +1264,7 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'sum
         // A message hidden by us will have sc_ghosted = true
         const isUserHidden = (m.is_system || m.is_hidden) && !m.extra?.sc_ghosted;
         if (isUserHidden) continue;
-        if (pick === 'pinned' ? !isPinned(m) : (skipPinned && isPinned(m))) continue;
+        if (pick === 'pinned' ? !isPinned(m) : (pick !== 'history' && skipPinned && isPinned(m))) continue;
 
         // Label speakers with their real names so the summarizer attributes
         // dialogue to the right person instead of collapsing everyone into
