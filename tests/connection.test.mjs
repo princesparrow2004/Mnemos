@@ -529,7 +529,7 @@ test('catch-up turn discovery is metadata-only and does not read future message 
 
 test('summarizer context contains saved summaries only, not raw chat or pinned messages', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    const start = source.indexOf('function buildFullContext(downToLayer = 0)');
+    const start = source.indexOf('function buildFullContext(downToLayer = 0, excludedRanges = [])');
     const end = source.indexOf('// ─── Prompt Toggle Management', start);
     assert.ok(start >= 0 && end > start);
     const builder = source.slice(start, end);
@@ -573,7 +573,7 @@ test('recent raw history selects only the newest committed batches strictly befo
     assert.deepEqual(selectRecentBatchRanges(completed, 36, 2), [[18, 26], [27, 35]]);
     assert.deepEqual(selectRecentBatchRanges(completed, 36, 0), []);
     assert.deepEqual(selectRecentBatchRanges(completed, 27, 5), [[0, 8], [9, 17], [18, 26]]);
-    assert.deepEqual(selectRecentBatchRanges([...completed, [36, 44]], 36, 5), completed.slice(0, 3));
+    assert.deepEqual(selectRecentBatchRanges([...completed, [36, 44]], 36, 5), completed);
 });
 
 test('long-term summaries overlapping the recent raw window are excluded', () => {
