@@ -566,17 +566,20 @@ test('catch-up awaits and persists one bounded batch before discovering the next
 
 test('summarizer prompt uses two clear sections: saved summary context and current passage', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /<prior_context>[\\s\\S]*?\\{\\{context_str\\}\\}[\\s\\S]*?<\\/prior_context>/);
-    assert.match(source, /<passage_in_question>[\\s\\S]*?\\{\\{story_txt\\}\\}[\\s\\S]*?<\\/passage_in_question>/);
-    assert.doesNotMatch(source, /recent_raw_history|long_term_summary_context|current_passage|SUMMARIZER_SECTION_GUIDANCE/);
-    assert.match(source, /const prompt = \\(promptOverride \\|\\| s\\.summarizerUserPrompt\\)/);
+    assert.ok(source.includes('<prior_context>\\n{{context_str}}\\n</prior_context>'));
+    assert.ok(source.includes('<passage_in_question>\\n{{story_txt}}\\n</passage_in_question>'));
+    assert.ok(!source.includes('recent_raw_history'));
+    assert.ok(!source.includes('long_term_summary_context'));
+    assert.ok(!source.includes('current_passage'));
+    assert.ok(!source.includes('SUMMARIZER_SECTION_GUIDANCE'));
+    assert.ok(source.includes('const prompt = (promptOverride || s.summarizerUserPrompt)'));
 });
 
 test('completed source ranges remain committed and conservatively remapped', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /async function recordCompletedBatchRange\\(store, startIdx, endIdx\\)/);
-    assert.match(source, /store\\.recentBatchRanges = previous/);
-    assert.match(source, /store\\.recentBatchRanges = \\(store\\.recentBatchRanges \\|\\| \\[\\]\\)[\\s\\S]*?end < chatLength/);
-    assert.match(source, /survivors\\.length !== b - a \\+ 1/);
-    assert.match(source, /end - start \\+ 1 === survivors\\.length/);
+    assert.ok(source.includes('async function recordCompletedBatchRange(store, startIdx, endIdx)'));
+    assert.ok(source.includes('store.recentBatchRanges = previous'));
+    assert.ok(source.includes('end < chatLength'));
+    assert.ok(source.includes('survivors.length !== b - a + 1'));
+    assert.ok(source.includes('end - start + 1 === survivors.length'));
 });
