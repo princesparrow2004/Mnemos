@@ -56,6 +56,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 5 — Connections and summarizer reliability
 
+- [ ] Fix retry-delay abort-listener cleanup and cover abort/resolve paths with Node regression tests.
+- [ ] Harden OpenAI-compatible endpoint URL normalization, structured connection error classification, and credential-safe errors/logs.
+- [ ] Include tokenizer/model identity in generic text-token cache keys and keep the startup version log synchronized with manifest.json.
+- [ ] Add automated Node regression coverage for retry cleanup, endpoint building, error classification, credential redaction, token-cache identity, and version consistency; run in CI.
+
 - [ ] Test SillyTavern connection profiles and supported connection sources.
 - [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
 - [ ] Verify credentials are not exposed in logs, exports, or UI text.
