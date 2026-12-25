@@ -466,7 +466,7 @@ test('SillyTavern wrapped Connection Profile errors retain their actionable caus
 
 test('catch-up estimates actual summarizer text instead of the numeric character count', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /const summarizerInput = \[[\s\S]*?storyTxt,[\s\S]*?contextStr,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
+    assert.match(source, /const summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?storyTxt,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
     assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
     assert.doesNotMatch(source, /estimateInputTokens\(promptChars, 3\)/);
     // The previous bug estimated the digits in a numeric length (e.g. "300000"),
@@ -545,7 +545,7 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.ok(workerStart >= 0 && workerEnd > workerStart);
     const worker = source.slice(workerStart, workerEnd);
     assert.match(worker, /buildPassageFromRange\(chat, passageStart, endIdx\)/);
-    assert.match(worker, /const summarizerInput = \[[\s\S]*?storyTxt,[\s\S]*?contextStr,[\s\S]*?\]\.join\(/);
+    assert.match(worker, /const summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?storyTxt,[\s\S]*?\]\.join\(/);
     assert.ok(worker.includes(".join('\\n')"));
     assert.match(worker, /await callSummarizer\(storyTxt, contextStr\)/);
     const snippetPush = worker.indexOf('store.layers[0].push');
