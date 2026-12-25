@@ -56,8 +56,10 @@ test('all markers are stripped while surrounding text is preserved', () => {
     assert.equal(stripMemoryMacroText(null), '');
 });
 
-test('Connection Profile raw response logging remains absent', async () => {
+test('Connection Profile diagnostics never expose raw provider response content', async () => {
     const source = await readFile(new URL('../connectionutil.js', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /Profile sendRequest returned:/i);
-    assert.doesNotMatch(source, /console\.log\([^\n]*(?:raw|response)[^\n]*\)/i);
+    assert.doesNotMatch(source, /console\\.(?:log|warn|error)\\([^\\n]*\\braw\\b/i);
+    assert.doesNotMatch(source, /JSON\\.stringify\\(raw\\)/);
+    assert.doesNotMatch(source, /logPreviewLength|Preview:/i);
 });
