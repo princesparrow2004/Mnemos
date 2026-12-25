@@ -219,5 +219,6 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] `updateInjection()` now assembles the summary block first and exits before `memoryPlacedInMessage()` / `memoryMacroInChat()` when there are no saved snippets. If a prior injection exists, it is explicitly cleared. Populated stores still use the original macro / after-pinned placement path.
 - [x] `updateUI()` now reads the maintained per-chat `ghostedIndices` metadata count instead of filtering every message on each refresh. Existing ghosting, unghosting, import, branch-remap, and reset paths continue to maintain that metadata.
 - [x] Added regression checks for the empty-store injection fast path and for the populated-memory interceptor path (`memoryPlacedInMessage`, `assembleSummaryBlock`, and `fillMemoryMacro` remain wired).
-- [ ] Profile the remaining delayed chat-change reconciliation and `updatePassagePreview()` / `planNextBatch()` full-history work; these remain possible contributors and have not been optimized yet.
+- [ ] Profile the remaining delayed chat-change reconciliation and `refreshPinButtons()` work.
+- [ ] Stop computing the full-history Next Turn Summary Input preview during routine `updateUI()` calls; calculate it only when the user explicitly presses its Refresh button. Preserve the preview's calculation and display behavior on demand.
 - [ ] Validate on Android/SillyTavern with a large empty-memory chat and compare against SummaryCeption before calling the lag fixed.
