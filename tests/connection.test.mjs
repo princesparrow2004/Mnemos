@@ -269,27 +269,38 @@ test('Connection Profile generation toggle enables dedicated settings and restor
     assert.equal(buildProfileGenerationConfig({ profileGenerationParamsEnabled: false }).maxTokens, 4096);
 });
 
-test('Gemini BLOCK_NONE quick apply sets every configurable safety category independently of reasoning', () => {
-    const next = applyProfileQuickMode({
+test('Gemini safety modes apply all four supported categories independently of reasoning', () => {
+    const categories = [
+        'HARM_CATEGORY_HARASSMENT',
+        'HARM_CATEGORY_HATE_SPEECH',
+        'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+        'HARM_CATEGORY_DANGEROUS_CONTENT',
+    ];
+    const base = { profileReasoningMode: 'high', profileGeminiSafetyMode: 'default' };
+    for (const [mode, quickMode, threshold] of [
+        ['block-none', 'gemini-block-none', 'BLOCK_NONE'],
+        ['off', 'gemini-off', 'OFF'],
+    ]) {
+        const next = applyProfileQuickMode(base, quickMode);
+        assert.equal(next.profileGeminiSafetyMode, mode);
+        assert.equal(next.profileReasoningMode, 'high');
+        const { overridePayload } = buildProfileGenerationConfig({
+            profileGenerationParamsEnabled: true,
+            profileReasoningMode: next.profileReasoningMode,
+            profileGeminiSafetyMode: next.profileGeminiSafetyMode,
+        });
+        assert.deepEqual(overridePayload.safetySettings, categories.map(category => ({ category, threshold })));
+        assert.equal(overridePayload.reasoning_effort, 'high');
+        assert.equal(Object.hasOwn(overridePayload, 'thinkingBudget'), false);
+    }
+    const auto = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
         profileReasoningMode: 'high',
         profileGeminiSafetyMode: 'default',
-    }, 'gemini-block-none');
-    assert.equal(next.profileGeminiSafetyMode, 'block-none');
-    assert.equal(next.profileReasoningMode, 'high');
-
-    const { overridePayload } = buildProfileGenerationConfig({
-        profileGenerationParamsEnabled: true,
-        profileReasoningMode: next.profileReasoningMode,
-        profileGeminiSafetyMode: next.profileGeminiSafetyMode,
-    });
-    assert.deepEqual(overridePayload.safetySettings, [
-        { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-        { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-    ]);
-    assert.equal(overridePayload.reasoning_effort, 'high');
-    assert.equal(Object.hasOwn(overridePayload, 'thinkingBudget'), false);
+    }).overridePayload;
+    assert.equal(Object.hasOwn(auto, 'safetySettings'), false);
+    assert.equal(auto.reasoning_effort, 'high');
+    assert.equal(categories.includes('HARM_CATEGORY_CIVIC_INTEGRITY'), false);
 });
 
 test('legacy Gemini No-Think setting no longer emits thinkingBudget', () => {
@@ -339,12 +350,16 @@ test('Connection Profile request excludes all SillyTavern preset and instruct pr
         'mnemos_profile_reasoning_mode',
         'mnemos_profile_gemini_safety_mode',
         'mnemos_profile_gemini_block_none',
+        'mnemos_profile_gemini_off',
         'mnemos_profile_reasoning_none',
     ]) {
         assert.ok(settings.includes('id="' + id + '"'), 'missing settings control: ' + id);
     }
     assert.match(settings, /Gemini Safety Filters/);
-    assert.match(settings, /BLOCK_NONE disables configurable Gemini response blocking across all four supported harm categories/);
+    assert.match(settings, /Auto uses provider defaults/);
+    assert.match(settings, /BLOCK_NONE disables automated blocking but retains safety ratings/);
+    assert.match(settings, /OFF disables configurable filtering and omits safety-rating metadata/);
+    assert.match(runtime, /s\(\)\.profileGeminiSafetyMode = next\.profileGeminiSafetyMode/);
     assert.doesNotMatch(settings, /Gemini No-Think|thinkingBudget: 0|mnemos_profile_gemini_no_think/);
     assert.match(settings, /Connection Profile for provider, endpoint, API key, and model routing only/);
     assert.match(settings, /SillyTavern preset prompts and instruct templates are excluded/);
