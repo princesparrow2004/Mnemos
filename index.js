@@ -2855,10 +2855,16 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         const contextStr = withPinnedContext(buildFullContext(0), chat, endIdx);
         trace('  buildFullContext returned, length:', contextStr?.length ?? 'UNDEFINED');
 
-        const promptChars = storyTxt.length + contextStr.length
-            + String(s.summarizerSystemPrompt || '').length
-            + String(s.summarizerUserPrompt || '').length;
-        const estimatedInputTokens = estimateInputTokens(promptChars, 3);
+        // estimateInputTokens expects the actual text, not a character-count number.
+        // Passing promptChars here coerces (for example) 300000 to the string "300000"
+        // and estimates only the digits, silently bypassing the batch input ceiling.
+        const summarizerInput = [
+            storyTxt,
+            contextStr,
+            String(s.summarizerSystemPrompt || ''),
+            String(s.summarizerUserPrompt || ''),
+        ].join('\n');
+        const estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
         if (estimatedInputTokens > TUNING.maxBatchInputTokens) {
             if (batch.length > 1) {
