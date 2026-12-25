@@ -407,8 +407,7 @@ async function sendViaOllama(url, model, systemPrompt, userPrompt, signal = null
     } catch (error) {
         if (error?.name === 'AbortError') throw error;
         throw new ConnectionError(
-            `Failed to connect to Ollama at ${baseUrl}. ` +
-            `Set enableCorsProxy: true in config.yaml, or OLLAMA_ORIGINS=* on your Ollama instance. ${error.message}`,
+            `Failed to connect to Ollama at ${redactCredentials(baseUrl)}. Check CORS proxy and Ollama connectivity.`,
             { retryable: !error.proxyDisabled }
         );
     }
@@ -454,14 +453,13 @@ export async function fetchOllamaModels(url) {
         });
     } catch (error) {
         throw new Error(
-            `Failed to connect to Ollama at ${baseUrl}. ` +
-            `Set enableCorsProxy: true in config.yaml, or OLLAMA_ORIGINS=* on your Ollama instance. ${error.message}`
+            `Failed to connect to Ollama at ${redactCredentials(baseUrl)}. Check CORS proxy and Ollama connectivity.`
         );
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => 'Unknown error');
-        throw new Error(`Failed to fetch Ollama models (${response.status}): ${errorText}`);
+        await response.text().catch(() => '');
+        throw new Error(`Failed to fetch Ollama models (${response.status}). Check the Ollama server logs.`);
     }
 
     const data = await response.json();
@@ -550,7 +548,7 @@ async function sendViaOpenAI(url, apiKey, model, systemPrompt, userPrompt, maxTo
     }
 
     if (!response.ok) {
-        const errorText = await response.text().catch(() => '');
+        await response.text().catch(() => '');
         const classification = classifyConnectionError({ status: response.status });
         if (response.status === 401) {
             throw new ConnectionError(
