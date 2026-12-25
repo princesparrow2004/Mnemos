@@ -42,6 +42,7 @@ const LOG_PREFIX = '[Mnemos]';
 const TOAST_TITLE = 'Mnemos';
 const EXPORT_FORMAT = 2;              // sc_export.format in memory files; bump if the layout changes
 const EMPTY_CONTEXT = '(none yet)';   // {{context_str}} before anything has been summarized
+const SUMMARIZER_SECTION_GUIDANCE = 'Context boundaries: long_term_summary_context contains older saved summaries only; recent_raw_history contains already-completed preceding source messages for continuity and nuance only, and must not be summarized again; summarize only current_passage. The recent raw messages replace their overlapping summary in long-term context.';
 const LABEL_PLAYER = 'Player';        // speaker labels when Label Speakers by Name is off
 const LABEL_ASSISTANT = 'Assistant';
 const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // covered/empty range repaired or skipped, not a failure
@@ -2137,6 +2138,8 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentR
         }
     }
 
+    prompt += `\n\n${SUMMARIZER_SECTION_GUIDANCE}`;
+
     log('── Summarizer Call ──');
     log('Context str length:', contextStr.length, 'chars');
     log('Story txt length:', storyTxt.length, 'chars');
@@ -2822,7 +2825,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
         });
 
         let summarizerInput = [storyTxt, contextStr, recentRawHistoryStr,
-            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
+            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
         let estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         while (estimatedInputTokens > TUNING.maxBatchInputTokens && historyWindow > 0) {
             historyWindow--;
@@ -2830,7 +2833,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
             contextStr = batchContext.longTermSummaryContext;
             recentRawHistoryStr = batchContext.recentRawHistory;
             summarizerInput = [storyTxt, contextStr, recentRawHistoryStr,
-                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
+                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
             estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         }
         if (estimatedInputTokens > TUNING.maxBatchInputTokens) {
@@ -2968,7 +2971,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         trace('  Long-term context length:', contextStr?.length ?? 'UNDEFINED');
         trace('  Recent raw history length:', recentRawHistoryStr?.length ?? 'UNDEFINED');
         let summarizerInput = [contextStr, recentRawHistoryStr, storyTxt,
-            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
+            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
         let estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         // Drop the oldest raw batch first; preserve the immediate predecessor whenever it fits.
         while (estimatedInputTokens > TUNING.maxBatchInputTokens && historyWindow > 0) {
@@ -2977,7 +2980,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
             contextStr = batchContext.longTermSummaryContext;
             recentRawHistoryStr = batchContext.recentRawHistory;
             summarizerInput = [contextStr, recentRawHistoryStr, storyTxt,
-                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
+                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
             estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         }
         trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
