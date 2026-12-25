@@ -227,7 +227,7 @@ const defaultSettings = Object.freeze({
     profileFrequencyPenalty: 0.0,
     profilePresencePenalty: 0.0,
     profileReasoningMode: 'auto',          // auto | none | low | medium | high
-    profileGeminiSafetyMode: 'default',    // default | block-none
+    profileGeminiSafetyMode: 'default',    // default | block-none | off
     connectionProfileId: '',              // ID of selected ST Connection Profile
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: '',
@@ -4878,7 +4878,9 @@ function initConnectionUI() {
     }
     const profileGeminiSafetyMode = document.getElementById('mnemos_profile_gemini_safety_mode');
     if (profileGeminiSafetyMode) {
-        profileGeminiSafetyMode.value = s().profileGeminiSafetyMode || 'default';
+        const allowedSafetyModes = ['default', 'block-none', 'off'];
+        if (!allowedSafetyModes.includes(s().profileGeminiSafetyMode)) s().profileGeminiSafetyMode = 'default';
+        profileGeminiSafetyMode.value = s().profileGeminiSafetyMode;
         profileGeminiSafetyMode.addEventListener('change', () => {
             s().profileGeminiSafetyMode = profileGeminiSafetyMode.value;
             save();
@@ -4886,6 +4888,7 @@ function initConnectionUI() {
     }
     for (const [id, mode] of [
         ['mnemos_profile_gemini_block_none', 'gemini-block-none'],
+        ['mnemos_profile_gemini_off', 'gemini-off'],
         ['mnemos_profile_reasoning_none', 'reasoning-none'],
     ]) {
         const button = document.getElementById(id);
@@ -4893,7 +4896,9 @@ function initConnectionUI() {
         button.addEventListener('click', () => {
             const next = applyProfileQuickMode(s(), mode);
             s().profileReasoningMode = next.profileReasoningMode;
+            s().profileGeminiSafetyMode = next.profileGeminiSafetyMode;
             if (profileReasoningMode) profileReasoningMode.value = next.profileReasoningMode;
+            if (profileGeminiSafetyMode) profileGeminiSafetyMode.value = next.profileGeminiSafetyMode;
             save();
             updateProfileGenerationUI();
         });
