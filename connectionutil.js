@@ -1,4 +1,4 @@
-import { buildOpenAIEndpoint, classifyConnectionError, redactCredentials } from './runtime-helpers.mjs';
+import { buildOpenAIEndpoint, buildProfileGenerationConfig, classifyConnectionError, redactCredentials } from './runtime-helpers.mjs';
 
 /**
  * Mnemos Connection Utility
@@ -173,7 +173,7 @@ export async function sendSummarizerRequest(settings, systemPrompt, userPrompt, 
 
     switch (source) {
         case SOURCE.PROFILE:
-            return await sendViaProfile(settings.connectionProfileId, systemPrompt, userPrompt, settings.summarizerResponseLength, signal);
+            return await sendViaProfile(settings, systemPrompt, userPrompt, signal);
         case SOURCE.OLLAMA:
             return await sendViaOllama(settings.ollamaUrl, settings.ollamaModel, systemPrompt, userPrompt, signal);
         case SOURCE.OPENAI:
@@ -255,7 +255,8 @@ async function sendViaDefault(systemPrompt, userPrompt, responseLength) {
  * the second argument causes the entire object to be stuffed into the message
  * content field, resulting in "Invalid input" / validation errors from the API.
  */
-async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLength = 0, signal = null) {
+async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null) {
+    const profileId = settings.connectionProfileId;
     if (!profileId) {
         throw new ConnectionError(
             'No Connection Profile selected. Please select one in Mnemos settings.',
@@ -295,11 +296,17 @@ async function sendViaProfile(profileId, systemPrompt, userPrompt, responseLengt
             { role: 'user', content: userPrompt },
         ];
 
-        const requested = parseInt(responseLength, 10);
-        const maxTokens = Number.isFinite(requested) && requested > 0 ? requested : LLM_DEFAULTS.profileMaxTokens;
+        const { maxTokens, overridePayload } = buildProfileGenerationConfig(settings);
 
-        // Only the signal is set; ST merges it with its default request params.
-        const raw = await service.sendRequest(profileId, messages, maxTokens, signal ? { signal } : undefined);
+        // Preserve profile routing, credentials, model, and prompt/instruct formatting,
+        // while applying Mnemos generation fields after the profile preset is built.
+        const raw = await service.sendRequest(
+            profileId,
+            messages,
+            maxTokens,
+            { ...(signal ? { signal } : {}), includePreset: true, includeInstruct: true },
+            overridePayload,
+        );
 
         // Never log or expose raw provider responses; they may contain private chat content or metadata.
 
