@@ -1,4 +1,4 @@
-import { buildOpenAIEndpoint, buildProfileGenerationConfig, classifyConnectionError, redactCredentials } from './runtime-helpers.mjs';
+import { buildOpenAIEndpoint, buildProfileGenerationConfig, classifyConnectionError, extractRetryAfterMs, redactCredentials } from './runtime-helpers.mjs';
 
 /**
  * Mnemos Connection Utility
@@ -42,11 +42,12 @@ const LLM_DEFAULTS = Object.freeze({
  * (e.g. missing config, auth failures, deleted profiles).
  */
 class ConnectionError extends Error {
-    constructor(message, { retryable = false, status = null } = {}) {
+    constructor(message, { retryable = false, status = null, retryAfterMs = null } = {}) {
         super(message);
         this.name = 'ConnectionError';
         this.retryable = retryable;
         this.status = status;
+        this.retryAfterMs = retryAfterMs;
     }
 }
 
@@ -366,9 +367,13 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
             );
         }
 
+        const retryAfterMs = extractRetryAfterMs(error);
+        const quotaFailure = classification.status === 429 || /RESOURCE_EXHAUSTED/i.test(error?.message || '');
         throw new ConnectionError(
-            `Connection Profile request failed${status ? ` (${status})` : ''}. Check the connection profile and server logs.`,
-            { retryable: classification.retryable, status: status }
+            quotaFailure
+                ? 'Connection Profile provider quota/rate limit reached (429). The request was rejected by the provider; wait for its quota window before retrying.'
+                : `Connection Profile request failed${status ? ` (${status})` : ''}. Check the connection profile and server logs.`,
+            { retryable: classification.retryable, status: classification.status, retryAfterMs }
         );
     }
 }

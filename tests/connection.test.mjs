@@ -4,6 +4,9 @@ import { readFile } from 'node:fs/promises';
 import {
     buildOpenAIEndpoint,
     classifyConnectionError,
+    estimateInputTokens,
+    extractRetryAfterMs,
+    planCatchupBatches,
     redactCredentials,
     textTokenCacheKey,
     waitForRetry,
@@ -323,4 +326,97 @@ test('Connection Profile request excludes all SillyTavern preset and instruct pr
     assert.match(settings, /only its provider, URL, API key, and model/);
     assert.doesNotMatch(settings, /profile's prompt formatting and instruct template remain active/i);
     assert.doesNotMatch(settings, /profile still supplies[^<]*prompt formatting/i);
+});
+
+
+test('wrapped Gemini quota errors recover 429 status and retry delay', () => {
+    const wrapped = new Error('Google AI Studio API returned error: 429 Too Many Requests\\nRESOURCE_EXHAUSTED\\nPlease retry in 38.34363369s.');
+    assert.deepEqual(classifyConnectionError(wrapped), { status: 429, kind: 'transient', retryable: true });
+    assert.equal(Math.round(extractRetryAfterMs(wrapped)), 38344);
+    const structured = new Error('quota exceeded');
+    structured.code = 'RESOURCE_EXHAUSTED';
+    assert.equal(classifyConnectionError(structured).status, 429);
+    assert.equal(classifyConnectionError(structured).retryable, true);
+});
+
+test('wrapped provider errors without explicit status remain non-retryable', () => {
+    assert.equal(classifyConnectionError(new Error('Connection Profile configuration is invalid')).retryable, false);
+    assert.equal(classifyConnectionError(new Error('The word 429 appears in this unrelated description')).retryable, false);
+});
+
+test('catch-up stops after the first failed batch and leaves source coverage unchanged', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /Catch-up paused after a failed batch[\s\S]*?No messages were marked summarized/);
+    assert.match(source, /if \(lastSummarizerFailure\) \{[\s\S]*?break;/);
+    assert.match(source, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
+});
+
+
+test('catch-up plan counts assistant turns, not raw alternating chat messages', () => {
+    const chat = Array.from({ length: 2140 }, (_, index) => ({
+        index,
+        is_user: index % 2 === 0,
+        mes: 'message ' + index,
+    }));
+    const assistantTurns = chat
+        .filter(message => !message.is_user)
+        .map(message => ({ index: message.index, mes: message.mes }));
+    const plan = planCatchupBatches({
+        turns: assistantTurns,
+        summarizedUpTo: -1,
+        keepTurns: 15,
+        turnsPerBatch: 10,
+    });
+    assert.equal(plan.eligibleCount, 1070);
+    assert.equal(plan.overflow, 1055);
+    assert.equal(plan.totalBatches, 106);
+    assert.deepEqual(plan.batchSizes.slice(0, 3), [10, 10, 10]);
+    assert.equal(plan.batchSizes.at(-1), 5);
+    assert.equal(plan.batchSizes.reduce((sum, size) => sum + size, 0), 1055);
+});
+
+test('catch-up plan excludes already-covered assistant indices and clamps invalid batch sizes', () => {
+    const turns = Array.from({ length: 30 }, (_, index) => ({ index: index * 2, mes: 'turn ' + index }));
+    const plan = planCatchupBatches({ turns, summarizedUpTo: 19, keepTurns: 5, turnsPerBatch: 10 });
+    assert.equal(plan.eligibleCount, 20);
+    assert.equal(plan.overflow, 15);
+    assert.equal(plan.totalBatches, 2);
+    assert.deepEqual(plan.batchSizes, [10, 5]);
+    assert.equal(planCatchupBatches({ turns, keepTurns: 0, turnsPerBatch: 0 }).batchSize, 1);
+});
+
+test('catch-up runtime plans and loop both use pointer-aware eligible-turn counts', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /planCatchupBatches\(\{ turns: visibleTurns, summarizedUpTo: initialStore\.summarizedUpTo/);
+    assert.match(source, /planCatchupBatches\(\{ turns: currentVisible, summarizedUpTo: getChatStore\(\)\.summarizedUpTo/);
+    assert.match(source, /if \(currentPlan\.overflow <= 0\)/);
+    assert.match(source, /return BATCH_EMPTY_SKIP;/);
+});
+
+
+test('inconsistent coverage without saved summaries stops without ghosting messages', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /store\.summarizedUpTo >= 0 && countSnippets\(store\.layers\) === 0/);
+    assert.match(source, /return BATCH_NO_ELIGIBLE;/);
+    assert.match(source, /Catch-up stopped safely:[^']*no saved summary snippets exist/);
+    assert.match(source, /Mnemos metadata marks messages through index/);
+});
+
+
+test('conservative input estimate catches oversized 100k-token passages', () => {
+    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
+    assert.equal(estimateInputTokens('x'.repeat(90000), 3), 30000);
+    assert.equal(estimateInputTokens('', 3), 0);
+    assert.equal(estimateInputTokens('漢字', 3), 2);
+});
+
+test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn batches', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /maxBatchInputTokens:\s+30_000/);
+    assert.match(source, /estimateInputTokens\(promptChars, 3\)/);
+    assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
+    assert.match(source, /onBatchSizeReduced\(reducedSize\)/);
+    assert.match(source, /totalBatches = Math\.max\(alreadyProcessed \+ 1, alreadyProcessed \+ Math\.ceil\(currentPlan\.overflow \/ reducedBatchSize\)\)/);
+    assert.match(source, /one-turn passage plus its context is too large[\s\S]*?It was not sent/);
+    assert.match(source, /result === BATCH_INPUT_TOO_LARGE/);
 });

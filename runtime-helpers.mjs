@@ -15,12 +15,36 @@ export function buildOpenAIEndpoint(input) {
     return parsed.toString();
 }
 
+export function extractRetryAfterMs(error) {
+    const structured = error?.response?.headers?.['retry-after']
+        ?? error?.retryAfter ?? error?.retryAfterMs ?? error?.data?.retry_after;
+    if (structured !== undefined && structured !== null && structured !== '') {
+        const seconds = Number(structured);
+        if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+        const date = new Date(structured);
+        if (!Number.isNaN(date.getTime())) return Math.max(0, date.getTime() - Date.now());
+    }
+    const message = String(error?.message ?? '');
+    const delay = message.match(/retry(?:\s+in)?\s*[:=]?\s*[\"']?(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|seconds?)/i)
+        || message.match(/\"retryDelay\"\s*:\s*\"(\d+(?:\.\d+)?)s\"/i);
+    if (!delay) return null;
+    const value = Number(delay[1]);
+    const unit = (delay[2] || 's').toLowerCase();
+    return Math.max(0, value * (unit.startsWith('m') ? 1 : 1000));
+}
+
 export function classifyConnectionError(error) {
-    const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status) || null;
-    const code = String(error?.code ?? error?.cause?.code ?? '').toUpperCase();
+    const message = String(error?.message ?? '');
+    const code = String(error?.code ?? error?.cause?.code ?? error?.status ?? '').toUpperCase();
+    // Some SillyTavern Connection Profile adapters wrap provider errors as plain
+    // Error objects. Recover only explicit HTTP/status markers, not arbitrary prose.
+    const embeddedStatus = message.match(/(?:HTTP\s+|status(?:\s+code)?\s*[:=]?\s*|returned\s+error\s*:\s*)(4\d\d|5\d\d)\b/i)
+        || message.match(/\b(429|408|425|500|502|503|504)\s+(?:Too Many Requests|Request Timeout|Too Early|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/i);
+    const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status ?? embeddedStatus?.[1] ?? (code === 'RESOURCE_EXHAUSTED' ? 429 : 0)) || null;
+    const quotaCode = code === 'RESOURCE_EXHAUSTED' || /\bRESOURCE_EXHAUSTED\b/i.test(message);
     if (status === 401 || status === 403) return { status, kind: 'auth', retryable: false };
     if (status === 404) return { status, kind: 'not_found', retryable: false };
-    if (status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599)) {
+    if (quotaCode || status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599)) {
         return { status, kind: 'transient', retryable: true };
     }
     if (status) return { status, kind: 'request', retryable: false };
@@ -179,4 +203,49 @@ export function applyProfileQuickMode(settings = {}, mode) {
     if (mode === 'gemini-no-think') return { ...settings, profileReasoningMode: 'gemini-no-think' };
     if (mode === 'reasoning-none') return { ...settings, profileReasoningMode: 'none' };
     return { ...settings };
+}
+
+
+/**
+ * Plan catch-up from the exact same eligible assistant-turn set consumed by
+ * the batch worker. Raw chat message counts are intentionally not used:
+ * each turn is one eligible assistant message, and already-covered indices
+ * are excluded even if a message was manually unhidden in the UI.
+ */
+export function planCatchupBatches({ turns, summarizedUpTo = -1, keepTurns = 0, turnsPerBatch = 1 } = {}) {
+    const pointer = Number.isInteger(summarizedUpTo) ? summarizedUpTo : -1;
+    const keep = Math.max(0, Math.floor(Number(keepTurns) || 0));
+    const batchSize = Math.max(1, Math.floor(Number(turnsPerBatch) || 1));
+    const eligible = (Array.isArray(turns) ? turns : [])
+        .filter(turn => Number.isInteger(turn?.index) && turn.index > pointer);
+    const overflow = Math.max(0, eligible.length - keep);
+    const batchSizes = [];
+    for (let remaining = overflow; remaining > 0; remaining -= batchSize) {
+        batchSizes.push(Math.min(batchSize, remaining));
+    }
+    return {
+        eligibleCount: eligible.length,
+        keepTurns: Math.min(keep, eligible.length),
+        overflow,
+        batchSize,
+        totalBatches: batchSizes.length,
+        batchSizes,
+        firstEligibleIndex: eligible[0]?.index ?? null,
+        lastEligibleIndex: eligible.at(-1)?.index ?? null,
+    };
+}
+
+
+/** Conservative character-based input estimate; used as a safety ceiling, not billing. */
+export function estimateInputTokens(text, charsPerToken = 3) {
+    const ratio = Math.max(1, Number(charsPerToken) || 3);
+    let ascii = 0;
+    let nonAscii = 0;
+    for (const character of String(text ?? '')) {
+        if (character.codePointAt(0) <= 0x7f) ascii++;
+        else nonAscii++;
+    }
+    // Non-ASCII code points are counted at least one token each; ASCII uses
+    // a deliberately conservative ratio. This is a guard estimate, not billing.
+    return Math.ceil(ascii / ratio + nonAscii);
 }

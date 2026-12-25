@@ -70,6 +70,23 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Test macro handling, pinned-message placement, and duplicate/missing injection cases.
 - [ ] Verify generation interception does not mutate unrelated chat messages or prompt content.
 
+## Agreed next investigation — Force Summarize backlog count and batch sizing
+
+- [x] Trace the exact count path from the live SillyTavern chat array through `getAssistantTurns()`, `isLiveTurn()`, `forceKeepTarget()`, the Force Summarize `overflow`, and `runCatchup()`'s displayed `totalBatches`.
+- [x] Explain the count semantics: 2,140 raw chat messages are not 2,140 assistant turns; in a normal alternating chat they represent about 1,070 assistant turns. The old denominator used visible assistant turns minus the keep window, without reconciling the saved `summarizedUpTo` pointer. The device's exact cause still requires its chat metadata; the new Force Summarize message reports raw messages, eligible assistant turns, and planned batches.
+- [x] Verify in source that `summarizeOneBatchFromTurns()` selects at most `turnsPerSummary` eligible assistant turns and builds the passage only through the final selected assistant-message index. Added regression coverage for the planned batch sizes; live provider payload verification remains pending.
+- [x] Calculate progress from the same pointer-aware eligible-turn plan used by the worker; recompute the plan on every loop iteration, count empty/covered skips, and log planned batch sizes. Force Summarize diagnostics now show raw message count, live assistant turns, `summarizedUpTo`, and saved snippet count.
+- [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
+- [x] Inspect token size per batch as well as turn count; implement a conservative ~30,000-token estimated input ceiling across passage, memory context, and summarizer prompts. Oversized multi-turn batches are reduced and replanned; a one-turn passage above the ceiling is refused before the provider request.
+
+## Agreed next change — provider quota errors and catch-up failure handling
+
+- [x] Parse wrapped provider quota/rate-limit errors from Connection Profile failures (including Google Gemini `429 RESOURCE_EXHAUSTED`) without exposing provider response bodies or credentials.
+- [x] Honor provider retry-after guidance, including retry delays embedded in wrapped Google error messages; keep retry waits abortable and bounded.
+- [x] Stop catch-up immediately after a failed batch instead of issuing later batches; preserve source coverage and retry on a later eligible trigger.
+- [x] Improve user-facing quota notifications so they distinguish provider rate limits from invalid Connection Profile configuration and explain when retry will occur.
+- [x] Add regression tests for wrapped Gemini 429/quota errors, retry-delay extraction, true non-retryable profile failures, catch-up stop behavior, and safe notification text.
+
 ## Phase 5 — Connections and summarizer reliability
 
 - [x] Fixed retry-delay abort-listener cleanup; timer completion and abort both remove the listener, covered by Node regression tests.
@@ -161,3 +178,18 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Added regression assertions for the accurate UI contract and against the stale claims.
 - GitHub Actions run #84 passed on 2026-12-25: all runtime syntax checks and the complete Node test suite.
 - Added a permanent working rule: every behavior change must include a same-change audit of related labels, helper text, tooltips, dialogs, notifications, and documentation, with regression coverage for important contractual wording.
+
+
+## Work log — provider quota and catch-up handling
+
+- Added explicit parsing for wrapped HTTP status markers and `RESOURCE_EXHAUSTED`; arbitrary mentions of status numbers remain non-retryable. Extracted retry delays from structured headers/fields and explicit Google `Please retry in ...s` messages, then preserved the delay across the Connection Profile error wrapper.
+- Connection Profile quota failures now have a distinct, safe user-facing message. Catch-up stops after the first failed batch rather than issuing later batches; failed source ranges remain unsummarized. Added regression tests for wrapped Gemini 429 errors, retry-delay extraction, false-positive rejection, and catch-up stop behavior. CI verification pending.
+
+
+### Investigation progress — Force Summarize batch count
+
+- Source confirms the batch worker caps each provider passage at `turnsPerSummary` eligible assistant messages. For a synthetic 2,140-message alternating chat, 1,070 assistant turns minus 15 kept turns produces 1,055 turns / 106 batches at 10 per batch.
+- The old progress denominator did not reconcile `summarizedUpTo` with eligible turns. The new planner and worker share the same pointer-aware count, and progress logs the eligible count, overflow, batch size, and planned batch sizes.
+- Added a safety guard: if `summarizedUpTo` claims coverage but there are no saved summary snippets, Force Summarize stops without hiding or changing messages and explains the inconsistent metadata. Exact device cause remains unconfirmed until its chat metadata is inspected.
+- Added a conservative 30,000-token estimated input ceiling (ASCII at 3 chars/token, non-ASCII at least one token/code point) across passage, memory context, and prompts. Multi-turn batches shrink until under the ceiling; if one turn plus context still exceeds it, the provider request is not sent. The displayed total is recalculated when token-based splitting increases the number of batches.
+- Live device metadata and provider-payload verification remain open.

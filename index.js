@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, estimateInputTokens, extractRetryAfterMs, planCatchupBatches, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -44,7 +44,9 @@ const EXPORT_FORMAT = 2;              // sc_export.format in memory files; bump 
 const EMPTY_CONTEXT = '(none yet)';   // {{context_str}} before anything has been summarized
 const LABEL_PLAYER = 'Player';        // speaker labels when Label Speakers by Name is off
 const LABEL_ASSISTANT = 'Assistant';
-const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // summarizeOneBatchFromTurns: nothing to summarize, not a failure
+const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // covered/empty range repaired or skipped, not a failure
+const BATCH_NO_ELIGIBLE = 'NO_ELIGIBLE'; // inconsistent saved coverage; stop without hiding or advancing messages
+const BATCH_INPUT_TOO_LARGE = 'INPUT_TOO_LARGE'; // one assistant turn exceeds the conservative input ceiling
 const ABORTED_BY_USER = 'Aborted by user';
 const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Chat Completion
 // Typed into a chat message (using {{mnemos}} or legacy {{summaryception}}), this places the memory block there instead of the
@@ -82,6 +84,7 @@ const TUNING = Object.freeze({
 
     // ── Token-Aware Pacing (#25) ───────────────────────────────────
     charsPerTokenEstimate:    3.5,      // fallback when SillyTavern's tokenizer isn't available
+    maxBatchInputTokens:      30_000,   // conservative passage + context + prompt input ceiling per summarizer request
     tokenCacheMaxEntries:     5000,     // per-text token counts kept before the cache is cleared
     tokensPerPromptMessage:   3,        // chat-completion overhead per message, only if SillyTavern's own per-message count fails
     promptCountConcurrency:   16,       // chat-completion messages counted at once through SillyTavern's tokenizer endpoint
@@ -306,9 +309,8 @@ function sleep(ms) {
 
 function parseRetryAfter(error) {
     try {
-        const retryAfter = error?.response?.headers?.['retry-after']
-            || error?.retryAfter
-            || error?.data?.retry_after;
+        const retryAfter = extractRetryAfterMs(error);
+        if (retryAfter !== null) return retryAfter;
         if (!retryAfter) return null;
         const seconds = Number(retryAfter);
         if (!isNaN(seconds)) return seconds * 1000;
@@ -2152,15 +2154,17 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
         }
 
         lastSummarizerFailure = lastError;
-        const status = lastError?.status || lastError?.response?.status || '';
+        const classified = classifyConnectionError(lastError);
+        const status = lastError?.status || lastError?.response?.status || classified.status || '';
         const retriesUsed = Math.max(0, attemptsMade - 1);
+        const quotaFailure = classified.status === 429 || /RESOURCE_EXHAUSTED/i.test(lastError?.message || '');
         const failedHow = retriesUsed > 0
             ? `after ${retriesUsed} ${retriesUsed === 1 ? 'retry' : 'retries'}`
             : `(not retryable${lastError?.message ? `: ${lastError.message}` : ''})`;
         console.error(LOG_PREFIX, `Summarization failed ${failedHow}:`, redactCredentials(lastError?.message || lastError, [s.openaiKey]));
         const timedOut = lastError instanceof SummarizerTimeout ? ` ${lastError.message}` : '';
         toastr.error(
-            `Summarization failed ${lastError instanceof SummarizerTimeout && retriesUsed === 0 ? '(timed out)' : failedHow}${status ? ` (${status})` : ''}. Batch skipped — will retry on next trigger.${timedOut}`,
+            `${quotaFailure ? 'Provider quota/rate limit reached' : 'Summarization failed'} ${status ? `(${status})` : failedHow}. Batch remains pending; ${quotaFailure ? 'wait for the provider quota window or reduce request volume, then retry.' : 'it will retry on a later trigger.'}${timedOut}`,
             TOAST_TITLE,
             { timeOut: TUNING.toastError }
         );
@@ -2769,7 +2773,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
 
 // ─── Core: Inner Batch for Catchup ───────────────────────────────────
 
-async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
+async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onBatchSizeReduced = null) {
     trace('>>> ENTERING summarizeOneBatchFromTurns');
     trace('  visibleTurns:', visibleTurns?.length ?? 'UNDEFINED');
 
@@ -2782,6 +2786,12 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
     trace('  eligibleTurns after filtering:', eligibleTurns.length);
 
     if (eligibleTurns.length === 0) {
+        // Never hide messages when the metadata claims coverage but there is no
+        // summary to back it up. This can occur after an interrupted/legacy run.
+        if (store.summarizedUpTo >= 0 && countSnippets(store.layers) === 0) {
+            log('Catch-up blocked: summarizedUpTo points into this chat but no summary snippets exist; preserving all messages.');
+            return BATCH_NO_ELIGIBLE;
+        }
         log('All visible turns are already summarized — repairing ghosting...');
         const turnsToGhost = visibleTurns.filter(t => t.index <= store.summarizedUpTo);
         for (const t of turnsToGhost) {
@@ -2789,7 +2799,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
         }
         await saveChatStore();
         trace('<<< EXITING summarizeOneBatchFromTurns - REPAIRED GHOSTING');
-        return false;
+        return BATCH_EMPTY_SKIP;
     }
 
     const batchSize = Math.min(s.turnsPerSummary, eligibleTurns.length, Math.max(1, maxTurns));
@@ -2844,6 +2854,27 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
         trace('  About to call buildFullContext...');
         const contextStr = withPinnedContext(buildFullContext(0), chat, endIdx);
         trace('  buildFullContext returned, length:', contextStr?.length ?? 'UNDEFINED');
+
+        const promptChars = storyTxt.length + contextStr.length
+            + String(s.summarizerSystemPrompt || '').length
+            + String(s.summarizerUserPrompt || '').length;
+        const estimatedInputTokens = estimateInputTokens(promptChars, 3);
+        trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
+        if (estimatedInputTokens > TUNING.maxBatchInputTokens) {
+            if (batch.length > 1) {
+                const reducedSize = batch.length - 1;
+                trace(`  Batch exceeds input ceiling; reducing from ${batch.length} to ${reducedSize} assistant turns.`);
+                if (typeof onBatchSizeReduced === 'function') onBatchSizeReduced(reducedSize);
+                return await summarizeOneBatchFromTurns(visibleTurns, reducedSize, onBatchSizeReduced);
+            }
+            toastr.error(
+                `This one-turn passage plus its context is too large for Mnemos' safety limit (~${estimatedInputTokens.toLocaleString()} estimated input tokens; limit ${TUNING.maxBatchInputTokens.toLocaleString()}). It was not sent. Reduce the passage or summarize it manually.`,
+                TOAST_TITLE,
+                { timeOut: TUNING.toastExtended }
+            );
+            trace('  Single-turn input exceeds safety ceiling; refusing to send oversized request.');
+            return BATCH_INPUT_TOO_LARGE;
+        }
 
         trace('  About to call callSummarizer...');
         const summary = await callSummarizer(storyTxt, contextStr);
@@ -2903,15 +2934,23 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
     trace('  overflow:', overflow);
 
     const s = getSettings();
-    const totalBatches = Math.ceil(overflow / s.turnsPerSummary);
+    const initialStore = getChatStore();
+    const initialPlan = planCatchupBatches({ turns: visibleTurns, summarizedUpTo: initialStore.summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
+    let totalBatches = initialPlan.totalBatches;
     let completed = 0;
+    let skipped = 0;
     let failed = 0;
     let cancelled = false;
+    let stoppedSafely = false;
 
-    trace('  totalBatches calculated:', totalBatches);
+    trace('  totalBatches calculated:', totalBatches, 'eligible assistant turns:', initialPlan.eligibleCount, 'batch sizes:', initialPlan.batchSizes);
+    if (initialPlan.overflow <= 0) {
+        toastr.info('Nothing to summarize: no eligible unsummarized assistant turns remain beyond the keep window.', TOAST_TITLE);
+        return;
+    }
 
     const progressToast = toastr.info(
-        `Processing backlog: 0 / ${totalBatches} batches (0%)`,
+        `Processing backlog: 0 / ${totalBatches} batches (0%) · ${initialPlan.overflow} turns, max ${initialPlan.batchSize} per batch`,
         'Mnemos Catch-Up',
         {
             timeOut: 0,
@@ -2939,23 +2978,37 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
             const allAssistantTurns = getAssistantTurns(chat);
             const currentVisible = allAssistantTurns.filter(t => isLiveTurn(chat, t.index));
 
-            trace(`  currentVisible turns: ${currentVisible.length}, verbatimTurns limit: ${s.verbatimTurns}`);
+            const currentPlan = planCatchupBatches({ turns: currentVisible, summarizedUpTo: getChatStore().summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
+            trace(`  currentVisible turns: ${currentVisible.length}, eligible: ${currentPlan.eligibleCount}, overflow: ${currentPlan.overflow}, keep: ${keep}, batch size: ${currentPlan.batchSize}`);
 
-            if (currentVisible.length <= keep) {
-                trace('  Visible turns now within limit, breaking');
+            if (currentPlan.overflow <= 0) {
+                trace('  Eligible turns now within keep window, breaking');
                 break;
             }
 
             trace('  About to call summarizeOneBatchFromTurns...');
-            const result = await summarizeOneBatchFromTurns(currentVisible, currentVisible.length - keep);
+            const result = await summarizeOneBatchFromTurns(currentVisible, currentPlan.overflow, reducedBatchSize => {
+                const alreadyProcessed = completed + skipped;
+                totalBatches = Math.max(alreadyProcessed + 1, alreadyProcessed + Math.ceil(currentPlan.overflow / reducedBatchSize));
+                trace('  Updated planned total after token-based batch reduction:', totalBatches);
+            });
 
             if (result === true) {
                 trace('  >>> summarizeOneBatchFromTurns returned SUCCESS');
                 completed++;
                 consecutiveFailures = 0;
             } else if (result === BATCH_EMPTY_SKIP) {
-                trace('  >>> summarizeOneBatchFromTurns returned EMPTY_SKIP (skipping empty system/hidden cards)');
+                trace('  >>> summarizeOneBatchFromTurns returned EMPTY_SKIP (skipping empty/system/previously-covered range)');
+                skipped++;
                 consecutiveFailures = 0;
+            } else if (result === BATCH_INPUT_TOO_LARGE) {
+                stoppedSafely = true;
+                toastr.warning('Catch-up paused before sending an oversized single-turn request. No messages were marked summarized; shorten that turn or process it manually.', TOAST_TITLE, { timeOut: TUNING.toastExtended });
+                break;
+            } else if (result === BATCH_NO_ELIGIBLE) {
+                blockedByInconsistentCoverage = true;
+                toastr.warning('Catch-up stopped safely: Mnemos metadata says this chat is already summarized, but no saved summary snippets exist. No messages were hidden or changed. Check the chat memory data before retrying.', TOAST_TITLE, { timeOut: TUNING.toastExtended });
+                break;
             } else {
                 trace('  >>> summarizeOneBatchFromTurns returned FAILURE');
                 failed++;
@@ -2964,6 +3017,18 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 // A timed-out Default/Ollama request may still be running; another batch would queue behind it.
                 if (lastSummarizerFailure instanceof SummarizerTimeout && !lastSummarizerFailure.retryable) {
                     trace('  Uncancellable timeout, stopping catch-up');
+                    break;
+                }
+
+                // A failed batch has not advanced source coverage. Stop immediately rather
+                // than issuing the same oldest batch again or burning quota on later batches.
+                // callSummarizer already exhausted its bounded retries for retryable errors.
+                if (lastSummarizerFailure && !isRetryableError(lastSummarizerFailure)) {
+                    toastr.error('Catch-up paused: the summarizer rejected this request. Check the connection settings; the batch remains pending.', TOAST_TITLE, { timeOut: TUNING.toastError });
+                    break;
+                }
+                if (lastSummarizerFailure) {
+                    toastr.warning('Catch-up paused after a failed batch. No messages were marked summarized; it will retry on a later trigger.', TOAST_TITLE, { timeOut: TUNING.toastLonger });
                     break;
                 }
 
@@ -2978,10 +3043,12 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 }
             }
 
-            const pct = Math.round((completed / totalBatches) * 100);
+            const processed = completed + skipped;
+            const pct = Math.min(100, Math.round((processed / totalBatches) * 100));
             const failStr = failed > 0 ? ` | ${failed} failed` : '';
+            const skipStr = skipped > 0 ? ` | ${skipped} empty/covered skipped` : '';
             $(progressToast).find('.toast-message').text(
-                `Processing: ${completed} / ${totalBatches} batches (${pct}%)${failStr}\nClick ✕ to pause`
+                `Processing: ${processed} / ${totalBatches} batches (${pct}%)${failStr}${skipStr}\nClick ✕ to pause`
             );
 
             await new Promise(r => setTimeout(r, TUNING.catchupInterBatchDelay));
@@ -2995,9 +3062,11 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 TOAST_TITLE,
                 { timeOut: TUNING.toastLonger }
             );
+        } else if (stoppedSafely) {
+            trace('Catch-up stopped because saved coverage has no summary snippets.');
         } else if (failed === 0) {
             toastr.success(
-                `Catch-up complete! ${completed} batches processed.`,
+                `Catch-up complete! ${completed} batches summarized${skipped ? `, ${skipped} empty/covered batches skipped` : ''}.`,
                 TOAST_TITLE,
                 { timeOut: TUNING.toastLong }
             );
@@ -4281,15 +4350,28 @@ function bindUIEvents() {
             const visibleTurns = allAssistantTurns.filter(t => isLiveTurn(chat, t.index));
 
             const keep = await forceKeepTarget(chat, visibleTurns);
+            const chatStore = getChatStore();
+            if (chatStore.summarizedUpTo >= 0 && countSnippets(chatStore.layers) === 0) {
+                toastr.warning(
+                    `Mnemos metadata marks messages through index ${chatStore.summarizedUpTo} as already summarized, but this chat has no saved summary snippets. No messages were changed. Check the chat memory data before retrying.`,
+                    TOAST_TITLE,
+                    { timeOut: TUNING.toastExtended }
+                );
+                return;
+            }
             if (visibleTurns.length <= keep) {
                 toastr.info('Nothing to summarize — visible turns are within the verbatim limit.', TOAST_TITLE);
                 return;
             }
 
-            const overflow = visibleTurns.length - keep;
-            toastr.info(`${overflow} turns to process. Starting...`, TOAST_TITLE, { timeOut: TUNING.toastDefault });
+            const plan = planCatchupBatches({ turns: visibleTurns, summarizedUpTo: getChatStore().summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
+            if (plan.overflow <= 0) {
+                toastr.info('Nothing to summarize — no eligible unsummarized assistant turns remain beyond the keep window.', TOAST_TITLE);
+                return;
+            }
+            toastr.info(`${plan.overflow} eligible assistant turns to process in ${plan.totalBatches} batches (up to ${plan.batchSize} turns each). The chat contains ${chat.length} raw messages; ${visibleTurns.length} live assistant turns; summarizedUpTo=${chatStore.summarizedUpTo}; saved snippets=${countSnippets(chatStore.layers)}.`, TOAST_TITLE, { timeOut: TUNING.toastDefault });
 
-            await runCatchup(visibleTurns, overflow, keep);
+            await runCatchup(visibleTurns, plan.overflow, keep);
             drainTarget = null;
             markPromptMeasureStale();
             updateInjection();
