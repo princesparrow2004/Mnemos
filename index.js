@@ -44,7 +44,8 @@ const EXPORT_FORMAT = 2;              // sc_export.format in memory files; bump 
 const EMPTY_CONTEXT = '(none yet)';   // {{context_str}} before anything has been summarized
 const LABEL_PLAYER = 'Player';        // speaker labels when Label Speakers by Name is off
 const LABEL_ASSISTANT = 'Assistant';
-const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // summarizeOneBatchFromTurns: nothing to summarize, not a failure
+const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // covered/empty range repaired or skipped, not a failure
+const BATCH_NO_ELIGIBLE = 'NO_ELIGIBLE'; // inconsistent saved coverage; stop without hiding or advancing messages
 const ABORTED_BY_USER = 'Aborted by user';
 const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Chat Completion
 // Typed into a chat message (using {{mnemos}} or legacy {{summaryception}}), this places the memory block there instead of the
@@ -2671,6 +2672,12 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
     trace('  eligibleTurns after filtering:', eligibleTurns.length);
 
     if (eligibleTurns.length === 0) {
+        // Never hide messages when the metadata claims coverage but there is no
+        // summary to back it up. This can occur after an interrupted/legacy run.
+        if (store.summarizedUpTo >= 0 && countSnippets(store.layers) === 0) {
+            log('Catch-up blocked: summarizedUpTo points into this chat but no summary snippets exist; preserving all messages.');
+            return BATCH_NO_ELIGIBLE;
+        }
         log('All visible turns are already summarized — repairing ghosting...');
         const turnsToGhost = visibleTurns.filter(t => t.index <= store.summarizedUpTo);
         for (const t of turnsToGhost) {
@@ -2911,6 +2918,7 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
     let skipped = 0;
     let failed = 0;
     let cancelled = false;
+    let blockedByInconsistentCoverage = false;
 
     trace('  totalBatches calculated:', totalBatches, 'eligible assistant turns:', initialPlan.eligibleCount, 'batch sizes:', initialPlan.batchSizes);
     if (initialPlan.overflow <= 0) {
@@ -2966,6 +2974,10 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 trace('  >>> summarizeOneBatchFromTurns returned EMPTY_SKIP (skipping empty/system/previously-covered range)');
                 skipped++;
                 consecutiveFailures = 0;
+            } else if (result === BATCH_NO_ELIGIBLE) {
+                blockedByInconsistentCoverage = true;
+                toastr.warning('Catch-up stopped safely: Mnemos metadata says this chat is already summarized, but no saved summary snippets exist. No messages were hidden or changed. Check the chat memory data before retrying.', TOAST_TITLE, { timeOut: TUNING.toastExtended });
+                break;
             } else {
                 trace('  >>> summarizeOneBatchFromTurns returned FAILURE');
                 failed++;
@@ -3019,6 +3031,8 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 TOAST_TITLE,
                 { timeOut: TUNING.toastLonger }
             );
+        } else if (blockedByInconsistentCoverage) {
+            trace('Catch-up stopped because saved coverage has no summary snippets.');
         } else if (failed === 0) {
             toastr.success(
                 `Catch-up complete! ${completed} batches summarized${skipped ? `, ${skipped} empty/covered batches skipped` : ''}.`,
@@ -4305,6 +4319,15 @@ function bindUIEvents() {
             const visibleTurns = allAssistantTurns.filter(t => isLiveTurn(chat, t.index));
 
             const keep = await forceKeepTarget(chat, visibleTurns);
+            const chatStore = getChatStore();
+            if (chatStore.summarizedUpTo >= 0 && countSnippets(chatStore.layers) === 0) {
+                toastr.warning(
+                    `Mnemos metadata marks messages through index ${chatStore.summarizedUpTo} as already summarized, but this chat has no saved summary snippets. No messages were changed. Check the chat memory data before retrying.`,
+                    TOAST_TITLE,
+                    { timeOut: TUNING.toastExtended }
+                );
+                return;
+            }
             if (visibleTurns.length <= keep) {
                 toastr.info('Nothing to summarize — visible turns are within the verbatim limit.', TOAST_TITLE);
                 return;
