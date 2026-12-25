@@ -20,8 +20,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Implemented a per-chat, copy-only migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; original metadata remains intact and the copied store is persisted. Automated regression coverage still pending.
 - [x] Restored compatibility with both `{{summaryception}}` and `{{mnemos}}` memory markers. Automated regression coverage still pending.
 - [x] Removed the full Connection Profile response log to prevent chat/provider response contents from being written to the console.
-- [ ] Add automated regression tests for settings/chat namespace migration, collision handling, malformed legacy data, macro recognition/stripping, and connection-log privacy before considering upgrade safety complete.
-- [ ] Establish a minimal Node.js built-in test runner without adding runtime dependencies; keep test-only tooling out of the SillyTavern runtime path.
+- [x] Add automated regression tests for settings/chat namespace copy behavior, collision handling, malformed legacy data, macro recognition/stripping, runtime helper wiring, and connection-log privacy. GitHub Actions passed on 2026-12-25 (8 tests).
+- [x] Establish a minimal Node.js built-in test runner without adding runtime dependencies; keep test-only tooling out of the SillyTavern runtime path.
 
 ## Phase 1 — Baseline and identity
 
@@ -60,7 +60,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
 - [ ] Verify credentials are not exposed in logs, exports, or UI text.
 - [ ] Test timeout, retry, malformed response, empty response, and interrupted-generation handling.
-- [ ] Ensure unexpected provider response bodies/previews are never written to logs or surfaced in thrown error messages.
+- [x] Ensure unexpected provider response bodies/previews are never written to logs or surfaced in thrown error messages; unexpected-object diagnostics now report only a generic response-shape error.
 
 ## Phase 6 — UI, accessibility, and mobile use
 
@@ -91,3 +91,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Restored legacy `{{summaryception}}` marker recognition alongside `{{mnemos}}`.
 - Removed full Connection Profile response logging.
 - Automated tests and live SillyTavern upgrade validation remain outstanding; do not mark upgrade safety fully verified until those pass.
+
+- Regression suite: node --test tests/*.test.mjs — 8 tests passed in GitHub Actions on 2026-12-25 (run #8; tested dev commit 2869da8).
+- Removed the remaining unexpected Connection Profile response previews from console warnings and thrown errors after the deeper privacy scan found them.
+- Extracted dependency-free compatibility helpers into compat.mjs; runtime migration and macro paths now use the same functions covered by tests.
