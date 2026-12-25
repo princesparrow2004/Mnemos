@@ -2098,7 +2098,7 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentR
         .replace('{{story_txt}}', storyValue);
     // Custom/legacy prompts may not yet have the new placeholder. Still provide
     // the raw-history section separately, immediately before the current passage.
-    if (recentRawHistoryStr && !promptTemplate.includes('{{recent_raw_history}}')) {
+    if (!promptTemplate.includes('{{recent_raw_history}}')) {
         const rawSection = `<recent_raw_history>\\n${recentRawHistoryStr}\\n</recent_raw_history>\\n\\n`;
         const currentStart = prompt.indexOf('<current_passage>');
         if (currentStart >= 0) prompt = prompt.slice(0, currentStart) + rawSection + prompt.slice(currentStart);
