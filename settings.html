@@ -377,7 +377,7 @@
                     <div class="sc-row">
                         <label for="sc_turns_per_summary">
                             <span>Turns per Summary Batch</span>
-                            <small class="sc-hint">This many oldest turns are summarized together into one snippet (in every mode). Mnemos also enforces a conservative ~30,000-token input ceiling per request and reduces the batch when needed; a single turn above the ceiling is not sent.</small>
+                            <small class="sc-hint">This many oldest turns are summarized together into one snippet (in every mode). Mnemos also enforces a conservative ~30,000-token estimated input ceiling per request (including passage, memory context, and prompts) and reduces the batch when needed; a one-turn passage above the ceiling is not sent.</small>
                         </label>
                         <div class="sc-slider-row">
                             <input type="range" id="sc_turns_per_summary" min="1" max="20" step="1" />
