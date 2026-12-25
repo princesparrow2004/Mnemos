@@ -25,8 +25,8 @@ export function extractRetryAfterMs(error) {
         if (!Number.isNaN(date.getTime())) return Math.max(0, date.getTime() - Date.now());
     }
     const message = String(error?.message ?? '');
-    const delay = message.match(/retry(?:\\s+in)?\\s*[:=]?\\s*[\\"']?(\\d+(?:\\.\\d+)?)\\s*(ms|milliseconds?|s|seconds?)/i)
-        || message.match(/\\"retryDelay\\"\\s*:\\s*\\"(\\d+(?:\\.\\d+)?)s\\"/i);
+    const delay = message.match(/retry(?:\s+in)?\s*[:=]?\s*[\"']?(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|seconds?)/i)
+        || message.match(/\"retryDelay\"\s*:\s*\"(\d+(?:\.\d+)?)s\"/i);
     if (!delay) return null;
     const value = Number(delay[1]);
     const unit = (delay[2] || 's').toLowerCase();
@@ -38,10 +38,10 @@ export function classifyConnectionError(error) {
     const code = String(error?.code ?? error?.cause?.code ?? error?.status ?? '').toUpperCase();
     // Some SillyTavern Connection Profile adapters wrap provider errors as plain
     // Error objects. Recover only explicit HTTP/status markers, not arbitrary prose.
-    const embeddedStatus = message.match(/(?:HTTP\\s+|status(?:\\s+code)?\\s*[:=]?\\s*|returned\\s+error\\s*:\\s*)(4\\d\\d|5\\d\\d)\\b/i)
-        || message.match(/\\b(429|408|425|500|502|503|504)\\s+(?:Too Many Requests|Request Timeout|Too Early|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\\b/i);
+    const embeddedStatus = message.match(/(?:HTTP\s+|status(?:\s+code)?\s*[:=]?\s*|returned\s+error\s*:\s*)(4\d\d|5\d\d)\b/i)
+        || message.match(/\b(429|408|425|500|502|503|504)\s+(?:Too Many Requests|Request Timeout|Too Early|Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/i);
     const status = Number(error?.status ?? error?.statusCode ?? error?.response?.status ?? embeddedStatus?.[1] ?? (code === 'RESOURCE_EXHAUSTED' ? 429 : 0)) || null;
-    const quotaCode = code === 'RESOURCE_EXHAUSTED' || /\\bRESOURCE_EXHAUSTED\\b/i.test(message);
+    const quotaCode = code === 'RESOURCE_EXHAUSTED' || /\bRESOURCE_EXHAUSTED\b/i.test(message);
     if (status === 401 || status === 403) return { status, kind: 'auth', retryable: false };
     if (status === 404) return { status, kind: 'not_found', retryable: false };
     if (quotaCode || status === 408 || status === 425 || status === 429 || (status >= 500 && status <= 599)) {
