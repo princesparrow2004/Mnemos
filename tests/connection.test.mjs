@@ -445,13 +445,12 @@ test('inconsistent coverage without saved summaries stops without ghosting messa
 
 test('conservative input estimate catches oversized 100k-token passages', () => {
     assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
-    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
     assert.equal(estimateInputTokens('x'.repeat(300003), 3), 100001);
     assert.equal(estimateInputTokens('', 3), 0);
     assert.equal(estimateInputTokens('漢字', 3), 2);
 });
 
-test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn batches', async () => {
+test('catch-up enforces a 100k estimated input ceiling and reduces multi-turn batches', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
     assert.match(source, /maxBatchInputTokens:\s+100_000/);
     assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
