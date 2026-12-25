@@ -417,6 +417,6 @@ test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn bat
     assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
     assert.match(source, /onBatchSizeReduced\(reducedSize\)/);
     assert.match(source, /totalBatches = Math\.max\(alreadyProcessed \+ 1, alreadyProcessed \+ Math\.ceil\(currentPlan\.overflow \/ reducedBatchSize\)\)/);
-    assert.match(source, /single assistant turn is too large[\s\S]*?It was not sent/);
+    assert.match(source, /one-turn passage plus its context is too large[\s\S]*?It was not sent/);
     assert.match(source, /result === BATCH_INPUT_TOO_LARGE/);
 });
