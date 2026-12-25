@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, extractRetryAfterMs, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, extractRetryAfterMs, planCatchupBatches, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -2790,7 +2790,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
         }
         await saveChatStore();
         trace('<<< EXITING summarizeOneBatchFromTurns - REPAIRED GHOSTING');
-        return false;
+        return BATCH_EMPTY_SKIP;
     }
 
     const batchSize = Math.min(s.turnsPerSummary, eligibleTurns.length, Math.max(1, maxTurns));
@@ -2904,15 +2904,22 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
     trace('  overflow:', overflow);
 
     const s = getSettings();
-    const totalBatches = Math.ceil(overflow / s.turnsPerSummary);
+    const initialStore = getChatStore();
+    const initialPlan = planCatchupBatches({ turns: visibleTurns, summarizedUpTo: initialStore.summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
+    const totalBatches = initialPlan.totalBatches;
     let completed = 0;
+    let skipped = 0;
     let failed = 0;
     let cancelled = false;
 
-    trace('  totalBatches calculated:', totalBatches);
+    trace('  totalBatches calculated:', totalBatches, 'eligible assistant turns:', initialPlan.eligibleCount, 'batch sizes:', initialPlan.batchSizes);
+    if (initialPlan.overflow <= 0) {
+        toastr.info('Nothing to summarize: no eligible unsummarized assistant turns remain beyond the keep window.', TOAST_TITLE);
+        return;
+    }
 
     const progressToast = toastr.info(
-        `Processing backlog: 0 / ${totalBatches} batches (0%)`,
+        `Processing backlog: 0 / ${totalBatches} batches (0%) · ${initialPlan.overflow} turns, max ${initialPlan.batchSize} per batch`,
         'Mnemos Catch-Up',
         {
             timeOut: 0,
@@ -2940,22 +2947,24 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
             const allAssistantTurns = getAssistantTurns(chat);
             const currentVisible = allAssistantTurns.filter(t => isLiveTurn(chat, t.index));
 
-            trace(`  currentVisible turns: ${currentVisible.length}, verbatimTurns limit: ${s.verbatimTurns}`);
+            const currentPlan = planCatchupBatches({ turns: currentVisible, summarizedUpTo: getChatStore().summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
+            trace(`  currentVisible turns: ${currentVisible.length}, eligible: ${currentPlan.eligibleCount}, overflow: ${currentPlan.overflow}, keep: ${keep}, batch size: ${currentPlan.batchSize}`);
 
-            if (currentVisible.length <= keep) {
-                trace('  Visible turns now within limit, breaking');
+            if (currentPlan.overflow <= 0) {
+                trace('  Eligible turns now within keep window, breaking');
                 break;
             }
 
             trace('  About to call summarizeOneBatchFromTurns...');
-            const result = await summarizeOneBatchFromTurns(currentVisible, currentVisible.length - keep);
+            const result = await summarizeOneBatchFromTurns(currentVisible, currentPlan.overflow);
 
             if (result === true) {
                 trace('  >>> summarizeOneBatchFromTurns returned SUCCESS');
                 completed++;
                 consecutiveFailures = 0;
             } else if (result === BATCH_EMPTY_SKIP) {
-                trace('  >>> summarizeOneBatchFromTurns returned EMPTY_SKIP (skipping empty system/hidden cards)');
+                trace('  >>> summarizeOneBatchFromTurns returned EMPTY_SKIP (skipping empty/system/previously-covered range)');
+                skipped++;
                 consecutiveFailures = 0;
             } else {
                 trace('  >>> summarizeOneBatchFromTurns returned FAILURE');
@@ -2991,10 +3000,12 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 }
             }
 
-            const pct = Math.round((completed / totalBatches) * 100);
+            const processed = completed + skipped;
+            const pct = Math.min(100, Math.round((processed / totalBatches) * 100));
             const failStr = failed > 0 ? ` | ${failed} failed` : '';
+            const skipStr = skipped > 0 ? ` | ${skipped} empty/covered skipped` : '';
             $(progressToast).find('.toast-message').text(
-                `Processing: ${completed} / ${totalBatches} batches (${pct}%)${failStr}\nClick ✕ to pause`
+                `Processing: ${processed} / ${totalBatches} batches (${pct}%)${failStr}${skipStr}\nClick ✕ to pause`
             );
 
             await new Promise(r => setTimeout(r, TUNING.catchupInterBatchDelay));
@@ -3010,7 +3021,7 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
             );
         } else if (failed === 0) {
             toastr.success(
-                `Catch-up complete! ${completed} batches processed.`,
+                `Catch-up complete! ${completed} batches summarized${skipped ? `, ${skipped} empty/covered batches skipped` : ''}.`,
                 TOAST_TITLE,
                 { timeOut: TUNING.toastLong }
             );
@@ -4299,10 +4310,14 @@ function bindUIEvents() {
                 return;
             }
 
-            const overflow = visibleTurns.length - keep;
-            toastr.info(`${overflow} turns to process. Starting...`, TOAST_TITLE, { timeOut: TUNING.toastDefault });
+            const plan = planCatchupBatches({ turns: visibleTurns, summarizedUpTo: getChatStore().summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
+            if (plan.overflow <= 0) {
+                toastr.info('Nothing to summarize — no eligible unsummarized assistant turns remain beyond the keep window.', TOAST_TITLE);
+                return;
+            }
+            toastr.info(`${plan.overflow} eligible assistant turns to process in ${plan.totalBatches} batches (up to ${plan.batchSize} turns each). The chat contains ${chat.length} raw messages.`, TOAST_TITLE, { timeOut: TUNING.toastDefault });
 
-            await runCatchup(visibleTurns, overflow, keep);
+            await runCatchup(visibleTurns, plan.overflow, keep);
             drainTarget = null;
             markPromptMeasureStale();
             updateInjection();
