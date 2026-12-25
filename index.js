@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -216,7 +216,14 @@ const defaultSettings = Object.freeze({
     // ─── Connection Settings ─────────────────────────────────────
     connectionSource: SOURCE.DEFAULT,     // see SOURCE in connectionutil.js
     requestTimeoutSeconds: 120,           // 0 = no limit; OpenAI Compatible: seconds without any streamed data (#50)
-    summarizerResponseLength: 0,          // 0 = use preset default; set lower if you get "max_tokens > 4096 must have stream=true" errors
+    summarizerResponseLength: 0,          // legacy Default/Profile response length
+    profileGenerationParamsEnabled: true, // isolate Connection Profile summaries from RP preset sampling
+    profileTemperature: 0.2,
+    profileMaxTokens: 600,
+    profileTopP: 1.0,
+    profileFrequencyPenalty: 0.0,
+    profilePresencePenalty: 0.0,
+    profileReasoningMode: 'auto',          // auto | none | low | medium | high | gemini-no-think
     connectionProfileId: '',              // ID of selected ST Connection Profile
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: '',
@@ -4618,6 +4625,59 @@ function initConnectionUI() {
         });
     }
 
+    // ── Dedicated Connection Profile generation parameters ──
+    const profileGenerationEnabled = document.getElementById('mnemos_profile_generation_enabled');
+    const profileGenerationFields = [
+        ['mnemos_profile_temperature', 'profileTemperature', 0.2],
+        ['mnemos_profile_max_tokens', 'profileMaxTokens', 600],
+        ['mnemos_profile_top_p', 'profileTopP', 1.0],
+        ['mnemos_profile_frequency_penalty', 'profileFrequencyPenalty', 0.0],
+        ['mnemos_profile_presence_penalty', 'profilePresencePenalty', 0.0],
+    ];
+    if (profileGenerationEnabled) {
+        profileGenerationEnabled.checked = s().profileGenerationParamsEnabled !== false;
+        profileGenerationEnabled.addEventListener('change', () => {
+            s().profileGenerationParamsEnabled = profileGenerationEnabled.checked;
+            save();
+            updateProfileGenerationUI();
+            updateConnectionSubPanels(s().connectionSource || SOURCE.DEFAULT);
+        });
+    }
+    for (const [id, key, fallback] of profileGenerationFields) {
+        const input = document.getElementById(id);
+        if (!input) continue;
+        input.value = s()[key] ?? fallback;
+        input.addEventListener('input', () => {
+            const value = Number(input.value);
+            if (Number.isFinite(value)) s()[key] = value;
+            else delete s()[key];
+            save();
+        });
+    }
+    const profileReasoningMode = document.getElementById('mnemos_profile_reasoning_mode');
+    if (profileReasoningMode) {
+        profileReasoningMode.value = s().profileReasoningMode || 'auto';
+        profileReasoningMode.addEventListener('change', () => {
+            s().profileReasoningMode = profileReasoningMode.value;
+            save();
+        });
+    }
+    for (const [id, mode] of [
+        ['mnemos_profile_gemini_no_think', 'gemini-no-think'],
+        ['mnemos_profile_reasoning_none', 'reasoning-none'],
+    ]) {
+        const button = document.getElementById(id);
+        if (!button) continue;
+        button.addEventListener('click', () => {
+            const next = applyProfileQuickMode(s(), mode);
+            s().profileReasoningMode = next.profileReasoningMode;
+            if (profileReasoningMode) profileReasoningMode.value = next.profileReasoningMode;
+            save();
+            updateProfileGenerationUI();
+        });
+    }
+    updateProfileGenerationUI();
+
     // ── Ollama URL ──
     const ollamaUrl = document.getElementById('mnemos_ollama_url');
     if (ollamaUrl) {
@@ -4713,10 +4773,23 @@ function updateConnectionSubPanels(source) {
         panels[source].style.display = 'block';
     }
 
-    // Response length applies to the Default and Connection Profile sources (see sendSummarizerRequest)
+    // Legacy response length remains available for Default and when profile isolation is disabled.
     const responseLengthRow = document.getElementById('sc_response_length_row');
     if (responseLengthRow) {
-        responseLengthRow.style.display = (source === SOURCE.DEFAULT || source === SOURCE.PROFILE) ? '' : 'none';
+        const profileUsesDedicated = source === SOURCE.PROFILE
+            && getSettings().profileGenerationParamsEnabled !== false;
+        responseLengthRow.style.display = (source === SOURCE.DEFAULT || (source === SOURCE.PROFILE && !profileUsesDedicated)) ? '' : 'none';
+    }
+    updateProfileGenerationUI();
+}
+
+function updateProfileGenerationUI() {
+    const enabled = document.getElementById('mnemos_profile_generation_enabled')?.checked
+        ?? (getSettings().profileGenerationParamsEnabled !== false);
+    const fields = document.getElementById('mnemos_profile_generation_fields');
+    if (fields) {
+        fields.style.opacity = enabled ? '1' : '0.5';
+        fields.querySelectorAll('input, select, button').forEach(control => { control.disabled = !enabled; });
     }
 }
 
