@@ -584,8 +584,8 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.ok(workerStart >= 0 && workerEnd > workerStart);
     const worker = source.slice(workerStart, workerEnd);
     assert.match(worker, /buildPassageFromRange\(chat, passageStart, endIdx, passageStats\)/);
-    assert.ok(worker.includes("const summarizerInput = [contextStr, storyTxt"));
-    assert.ok(worker.includes(".join('\\n')"));
+    assert.doesNotMatch(worker, /summarizerInput|estimateInputTokens/);
+    assert.match(worker, /const contextStr = buildFullContext\(0\); \/\/ Saved summary snippets only; never raw chat history\./);
     assert.match(worker, /await callSummarizer\(storyTxt, contextStr\)/);
     const snippetPush = worker.indexOf('store.layers[0].push');
     const firstPersistAfterPush = worker.indexOf('await saveChatStore()', snippetPush);
