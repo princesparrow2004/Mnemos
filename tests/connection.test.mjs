@@ -457,7 +457,7 @@ test('catch-up has no fixed estimated-token ceiling and adapts only after provid
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
     assert.doesNotMatch(source, /maxBatchInputTokens|BATCH_INPUT_TOO_LARGE|estimateInputTokens\(summarizerInput/);
     assert.match(source, /if \(isContextWindowError\(lastSummarizerFailure\)\)/);
-    assert.match(source, /Provider context limit rejected batch[\s\S]*?reducedSize = batch\.length - 1/);
+    assert.match(source, /const reducedSize = batch\.length - 1;[\s\S]*?Provider context limit rejected batch/);
     assert.match(source, /Provider context limit rejected source range[\s\S]*?splitEndIdx/);
     assert.match(source, /No source coverage was advanced and no messages were hidden/);
     assert.match(source, /totalBatches = Math\.max\(alreadyProcessed \+ 1, alreadyProcessed \+ Math\.ceil\(currentPlan\.overflow \/ reducedBatchSize\)\)/);
