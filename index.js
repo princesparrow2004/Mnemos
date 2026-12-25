@@ -803,9 +803,11 @@ async function repairIfBranched() {
         // Recalculate summarizedUpTo from what's still covered
         const ends = store.layers.flatMap(l => (l || []).map(sn => spanOf(sn)?.[1])).filter(Number.isInteger);
         store.summarizedUpTo = ends.length ? Math.max(...ends) : Math.min(oldSummarizedUpTo, chatLength - 1);
+        // A branch that cuts through a completed batch invalidates that raw window.
+        // Drop it rather than widening it over messages that were never in the batch.
         store.recentBatchRanges = (store.recentBatchRanges || [])
-            .filter(([start]) => Number.isInteger(start) && start < chatLength)
-            .map(([start, end]) => [start, Math.min(end, chatLength - 1)]);
+            .filter(([start, end]) => Number.isInteger(start) && Number.isInteger(end)
+                && start >= 0 && end >= start && end < chatLength);
         if (clipped) {
             const token = asyncWorkGuard.capture();
             setTimeout(() => {
@@ -1775,7 +1777,11 @@ async function reconcileChatIndices() {
             const mapped = mapIdx(i);
             if (mapped >= 0) survivors.push(mapped);
         }
-        return survivors.length ? [Math.min(...survivors), Math.max(...survivors)] : null;
+        // Keep only a complete, still-contiguous remap. A deleted or inserted
+        // message inside the range makes the old batch boundary ambiguous.
+        if (survivors.length !== b - a + 1) return null;
+        const start = Math.min(...survivors), end = Math.max(...survivors);
+        return end - start + 1 === survivors.length ? [start, end] : null;
     }).filter(Boolean);
 
     await saveChatStore();
