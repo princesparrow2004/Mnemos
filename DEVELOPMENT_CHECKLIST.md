@@ -40,6 +40,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 3 — Core behavior and data safety
 
+- [ ] Diagnose and repair automatic summarization when prompt measurements are unavailable or stale; preserve the existing Pause Summarization control and add regression coverage for automatic trigger and pause/resume behavior.
+
 - [x] Added chat-ID/generation-token guards to delayed summarization, stale-snippet regeneration, chat-change repair, prompt-measure bookkeeping, deletion repair, and pacing UI refresh; chat switches and disabling Mnemos invalidate pending work and abort active summarization; delayed async failures are caught and logged.
 - [x] Added Node regression tests for stale callback invalidation across chat switches/disable/re-enable and runtime guard wiring/rejection handling.
 
@@ -129,3 +131,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Guarded stale-snippet regeneration, delayed summarization, branch repair callbacks, deletion repair, delayed edit checks, prompt-measure bookkeeping, and pacing readout updates. Async failures are caught and logged rather than left as unhandled rejections.
 - Added regression tests for prompt assembly, prefix stability across append/merge, macro behavior, placement settings, async guard invalidation, and runtime wiring.
 - GitHub Actions run #45 passed on 2026-12-25: runtime syntax checks and 21 Node tests (including the final chat-switch/disable state reset). Live SillyTavern/provider prompt-cache behavior remains deferred and is not claimed as verified.
+
+
+## Work log — automatic summarization reliability
+
+- Investigating why the default Cache Maximizer trigger can silently do nothing when no current prompt measurement is available. Add a conservative chat-token fallback and regression coverage if confirmed; do not add a redundant second pause toggle because Pause Summarization already exists.
