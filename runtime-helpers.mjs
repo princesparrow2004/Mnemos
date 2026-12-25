@@ -270,7 +270,7 @@ export function estimateInputTokens(text, charsPerToken = 3) {
 
 /** Select the newest N committed batch ranges strictly before the active passage. */
 export function selectRecentBatchRanges(completedRanges, currentStartIdx, windowSize = 1) {
-    const limit = Math.max(0, Math.min(20, Math.floor(Number(windowSize) || 0)));
+    const limit = Math.max(0, Math.min(5, Math.floor(Number(windowSize) || 0)));
     if (!limit || !Number.isInteger(currentStartIdx)) return [];
     return (Array.isArray(completedRanges) ? completedRanges : [])
         .filter(range => Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
