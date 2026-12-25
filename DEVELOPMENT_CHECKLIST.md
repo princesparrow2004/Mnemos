@@ -14,6 +14,16 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
 - [ ] **Permanent UI/documentation parity rule:** Whenever runtime behavior, defaults, constraints, or feature scope changes, search and update every related settings label, helper text, tooltip, dialog, notification, and user-facing document in the same change. Before marking work complete or merging, compare the user-visible copy against the actual implementation and add regression coverage for important contractual wording. Never leave descriptions that claim disabled behavior is still active.
 
+
+## Agreed investigation — oversized first catch-up passage and Regex expansion
+
+- [ ] Reproduce and explain the mismatch between raw chat size, live assistant-turn discovery, eligible turns, passage source range, and estimated request tokens; do not assume the full chat is sent merely because the chat-wide token display is large.
+- [ ] Measure the exact pre-regex and post-regex passage sizes for the selected catch-up range. Ensure outgoing Regex expansion cannot bypass the request-input ceiling, and expose safe diagnostics without logging message contents.
+- [ ] Implement sequential, source-anchored catch-up segmentation for oversized ranges where safe; never advance coverage or ghost a message until its corresponding segment has a non-empty saved summary. Preserve chronological order, retry safety, branch/deletion remapping, and existing completed-batch persistence safeguards.
+- [ ] If an individual message cannot be safely segmented within the budget, refuse that request without changing coverage or hiding source messages.
+- [ ] Add regression tests for sparse assistant-turn chats, large user-message gaps, Regex expansion, oversized single messages, sequential segment persistence, and interrupted/failed segments.
+- [ ] Validate on a copied large SillyTavern chat with Regex both enabled and disabled; no live device result is claimed from automated tests alone.
+
 ## Agreed change — summary-only summarizer context (surgical revert of PR #12)
 
 - [x] Removed the Recent Raw History Window setting and all raw-history prompt placeholders, prompt-section guidance, and raw previous-batch reads.
