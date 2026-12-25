@@ -185,7 +185,6 @@ export function buildProfileGenerationConfig(settings = {}) {
         top_p: numberOr(settings.profileTopP, 1.0),
         frequency_penalty: numberOr(settings.profileFrequencyPenalty, 0.0),
         presence_penalty: numberOr(settings.profilePresencePenalty, 0.0),
-        max_tokens: maxTokens,
     };
     const mode = String(settings.profileReasoningMode || 'auto').toLowerCase();
     if (mode === 'gemini-no-think') {
