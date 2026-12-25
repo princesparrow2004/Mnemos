@@ -286,8 +286,12 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
         // The third argument is the response token limit and is sent as max_tokens.
         // Passing an options object there sent `max_tokens: {...}`, which strict
         // backends (LM Studio, koboldcpp) reject (issues #31, #49).
-        // Keep the profile preset and instruct template for formatting/stops; the final
-        // overridePayload replaces its generation controls with Mnemos-owned values.
+        // Connection Profiles are transport-only for Mnemos. Explicitly disable
+        // SillyTavern's preset and instruct injection so the main RP prompt stack
+        // (system prompts, jailbreaks, character/persona prompts, author's notes,
+        // instruct templates, and related preset content) cannot enter this request.
+        // The only prompt messages are Mnemos's own summarization instructions and
+        // the chat-history payload supplied by Mnemos.
         const messages = [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
@@ -295,13 +299,13 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
 
         const { maxTokens, overridePayload } = buildProfileGenerationConfig(settings);
 
-        // Preserve profile routing, credentials, model, and prompt/instruct formatting,
-        // while applying Mnemos generation fields after the profile preset is built.
+        // Keep only profile transport/routing data (provider, endpoint, credentials,
+        // and model); never include the host preset or instruct prompt stack.
         const raw = await service.sendRequest(
             profileId,
             messages,
             maxTokens,
-            { ...(signal ? { signal } : {}), includePreset: true, includeInstruct: true },
+            { ...(signal ? { signal } : {}), includePreset: false, includeInstruct: false },
             overridePayload,
         );
 
