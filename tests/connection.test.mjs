@@ -102,22 +102,22 @@ import {
 } from '../runtime-helpers.mjs';
 
 test('summary assembly is deterministic and appending preserves the prior serialized prefix', () => {
-    const template = '<memory>\\n{{summary}}\\n</memory>';
+    const template = '<memory>\n{{summary}}\n</memory>';
     const first = assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }], template);
     const appended = assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }, { text: 'New event' }], template);
     assert.equal(assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }], template), first);
-    assert.ok(appended.startsWith(first.slice(0, first.indexOf('\\n</memory>'))));
+    assert.ok(appended.startsWith(first.slice(0, first.indexOf('\n</memory>'))));
     assert.ok(appended.includes('  3. New event'));
     assert.equal(assembleSummaryBlock([], template), '');
 });
 
 test('summary merge changes only the replaced summary segment while retaining earlier prefix', () => {
-    const template = 'HEADER\\n{{summary}}\\nFOOTER';
+    const template = 'HEADER\n{{summary}}\nFOOTER';
     const before = assembleSummaryBlock(['A', 'B', 'C'], template);
     const after = assembleSummaryBlock(['A', 'B+C merged'], template);
-    assert.ok(after.startsWith('HEADER\\n  1. A\\n'));
-    assert.ok(before.startsWith('HEADER\\n  1. A\\n'));
-    assert.ok(after.endsWith('\\nFOOTER'));
+    assert.ok(after.startsWith('HEADER\n  1. A\n'));
+    assert.ok(before.startsWith('HEADER\n  1. A\n'));
+    assert.ok(after.endsWith('\nFOOTER'));
     assert.ok(after.includes('2. B+C merged'));
 });
 
