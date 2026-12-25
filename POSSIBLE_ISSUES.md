@@ -122,3 +122,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - `updateUI()` called `updatePassagePreview()` unconditionally. The preview invokes `planNextBatch()`, which enumerates the entire chat and builds the next summary passage. This was unnecessary work during ordinary UI refreshes.
 - The call is now removed from `updateUI()`; the user can still compute the preview with its explicit Refresh button.
 - Delayed chat-change reconciliation and pin-button refresh remain under investigation; do not mark the dropdown issue fixed until validated on the affected device/chat.
+
+
+## High priority — Connection Profile client-side failure is hidden by nested errors
+
+- [ ] **Gemini 3.5 Flash Lite Force Summarize fails before any provider request, and Mnemos masks the actionable browser-side error.** User clarified that the 429 log came from an earlier 1:52 PM run; the 2:36 PM run stopped after local Gemma tokenizer initialization with no outgoing request. SillyTavern 1.20.1 wraps Connection Profile processing errors in a generic `API request failed` Error and retains the original exception in `Error.cause`. Mnemos previously classified only the wrapper and replaced its message with generic “Connection Profile request failed”. A dev fix now unwraps and redacts the cause message, and removes duplicate `max_tokens` from the fifth argument (the third positional argument owns that limit). Regression tests and live-device verification are pending. Preserve pending source coverage and do not reset chat metadata.
