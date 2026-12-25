@@ -580,7 +580,9 @@ test('recent raw history selects only the newest committed batches strictly befo
     assert.deepEqual(selectRecentBatchRanges(completed, 36, 2), [[18, 26], [27, 35]]);
     assert.deepEqual(selectRecentBatchRanges(completed, 36, 0), []);
     assert.deepEqual(selectRecentBatchRanges(completed, 27, 5), [[0, 8], [9, 17], [18, 26]]);
-    assert.deepEqual(selectRecentBatchRanges([...completed, [36, 44]], 36, 99), completed.slice(-5));
+    assert.deepEqual(selectRecentBatchRanges([...completed, [36, 44]], 36, 99), completed);
+    const sixCompleted = [[0, 5], [6, 11], [12, 17], [18, 23], [24, 29], [30, 35]];
+    assert.deepEqual(selectRecentBatchRanges(sixCompleted, 36, 99), sixCompleted.slice(-5));
 });
 
 test('long-term summaries overlapping the recent raw window are excluded', () => {
