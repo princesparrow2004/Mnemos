@@ -239,6 +239,7 @@ test('Connection Profile generation parameters override preset sampling but not 
         frequency_penalty: 0,
         presence_penalty: 0,
         max_tokens: 600,
+        reasoning_effort: '',
     });
     for (const field of ['model', 'chat_completion_source', 'custom_url', 'secret_id', 'api_server', 'api_type']) {
         assert.equal(Object.hasOwn(result.overridePayload, field), false, field + ' must remain profile-owned');
