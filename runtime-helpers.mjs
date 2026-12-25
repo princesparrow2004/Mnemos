@@ -239,5 +239,13 @@ export function planCatchupBatches({ turns, summarizedUpTo = -1, keepTurns = 0, 
 /** Conservative character-based input estimate; used as a safety ceiling, not billing. */
 export function estimateInputTokens(text, charsPerToken = 3) {
     const ratio = Math.max(1, Number(charsPerToken) || 3);
-    return Math.ceil(String(text ?? '').length / ratio);
+    let ascii = 0;
+    let nonAscii = 0;
+    for (const character of String(text ?? '')) {
+        if (character.codePointAt(0) <= 0x7f) ascii++;
+        else nonAscii++;
+    }
+    // Non-ASCII code points are counted at least one token each; ASCII uses
+    // a deliberately conservative ratio. This is a guard estimate, not billing.
+    return Math.ceil(ascii / ratio + nonAscii);
 }
