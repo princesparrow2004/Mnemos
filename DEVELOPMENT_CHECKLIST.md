@@ -78,6 +78,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Calculate progress from the same pointer-aware eligible-turn plan used by the worker; recompute the plan on every loop iteration, count empty/covered skips, and log planned batch sizes. Force Summarize diagnostics now show raw message count, live assistant turns, `summarizedUpTo`, and saved snippet count.
 - [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
 - [x] Inspect token size per batch as well as turn count; implement a conservative ~30,000-token estimated input ceiling across passage, memory context, and summarizer prompts. Oversized multi-turn batches are reduced and replanned; a one-turn passage above the ceiling is refused before the provider request.
+- [x] Make assistant-turn discovery metadata-only: it records message indices without reading/copying message text or speaker names from later batches. The batch worker builds the passage only through the current batch's final index, then estimates and sends only that batch.
+- [x] Restrict summarizer `contextStr` to `buildFullContext(0)`, which serializes saved snippet text from `store.layers` only. Catch-up and normal batch summarization no longer wrap it with raw pinned chat messages.
+- [x] Enforce strict sequential catch-up: await the current batch's provider result, append its snippet, advance coverage, persist the chat store, and finish source hiding/persistence before the loop discovers/builds the next batch. Regression tests assert metadata-only discovery, summary-only context, bounded passage construction, and save-before-next-batch ordering.
+- [ ] Validate on a large real chat that Batch #2 text is not accessed until Batch #1 has completed persistence; automated source-contract tests cannot replace live SillyTavern/device validation.
 
 ## Agreed next change — provider quota errors and catch-up failure handling
 
