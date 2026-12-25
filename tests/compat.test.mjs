@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from '../compat.mjs';
+
+test('settings migration deep-copies legacy data and retains the source', () => {
+    const legacy = { enabled: false, nested: { prompt: 'keep me' } };
+    const state = { summaryception: legacy };
+    assert.equal(copyLegacyNamespace(state, 'summaryception', 'mnemos'), true);
+    assert.deepEqual(state.mnemos, legacy);
+    assert.notEqual(state.mnemos, legacy);
+    assert.notEqual(state.mnemos.nested, legacy.nested);
+    state.mnemos.nested.prompt = 'changed';
+    assert.equal(state.summaryception.nested.prompt, 'keep me');
+});
+
+test('existing Mnemos namespace wins without merging or overwriting', () => {
+    const current = { enabled: true, onlyCurrent: 1 };
+    const legacy = { enabled: false, onlyLegacy: 2 };
+    const state = { mnemos: current, summaryception: legacy };
+    assert.equal(copyLegacyNamespace(state, 'summaryception', 'mnemos'), false);
+    assert.equal(state.mnemos, current);
+    assert.deepEqual(state.mnemos, { enabled: true, onlyCurrent: 1 });
+    assert.deepEqual(state.summaryception, legacy);
+});
+
+test('fresh installs and malformed legacy values do not migrate', () => {
+    for (const state of [{}, { summaryception: null }, { summaryception: 'bad' }, null]) {
+        assert.equal(copyLegacyNamespace(state, 'summaryception', 'mnemos'), false);
+    }
+});
+
+test('chat metadata copy preserves layers, archive, lineage and ghost markers', () => {
+    const legacy = {
+        layers: [[{ id: 's1', text: 'summary', turnRange: [0, 4] }]],
+        archive: { old: { id: 'old', text: 'archived' } },
+        lineage: 3, summarizedUpTo: 4, ghostedIndices: [1, 3],
+    };
+    const metadata = { summaryception: legacy };
+    assert.equal(copyLegacyNamespace(metadata, 'summaryception', 'mnemos'), true);
+    assert.deepEqual(metadata.mnemos, legacy);
+    assert.deepEqual(metadata.summaryception, legacy);
+    assert.notEqual(metadata.mnemos.layers, legacy.layers);
+});
+
+test('both current and legacy markers are recognized', () => {
+    for (const marker of ['{{mnemos}}', '{{summaryception}}', '{{ MNEMOS }}', '{{ SummaryCeption }}']) {
+        assert.equal(hasMemoryMacroText('before ' + marker + ' after'), true, marker);
+    }
+    assert.equal(hasMemoryMacroText('ordinary text'), false);
+});
+
+test('all markers are stripped while surrounding text is preserved', () => {
+    assert.equal(stripMemoryMacroText('A {{mnemos}} B {{summaryception}} C {{ MNEMOS }} D'), 'A  B  C  D');
+    assert.equal(stripMemoryMacroText('nothing to remove'), 'nothing to remove');
+    assert.equal(stripMemoryMacroText(null), '');
+});
+
+test('Connection Profile raw response logging remains absent', async () => {
+    const source = await readFile(new URL('../connectionutil.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /Profile sendRequest returned:/i);
+    assert.doesNotMatch(source, /console\.log\([^\n]*(?:raw|response)[^\n]*\)/i);
+});
