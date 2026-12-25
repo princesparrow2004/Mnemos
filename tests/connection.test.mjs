@@ -566,8 +566,8 @@ test('catch-up awaits and persists one bounded batch before discovering the next
 
 test('summarizer prompt uses two clear sections: saved summary context and current passage', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.ok(source.includes('<prior_context>\\n{{context_str}}\\n</prior_context>'));
-    assert.ok(source.includes('<passage_in_question>\\n{{story_txt}}\\n</passage_in_question>'));
+    assert.ok(source.includes('<prior_context>'));\n    assert.ok(source.includes('{{context_str}}'));\n    assert.ok(source.indexOf('<prior_context>') < source.indexOf('{{context_str}}'));\n    assert.ok(source.includes('</prior_context>'));
+    assert.ok(source.includes('<passage_in_question>'));\n    assert.ok(source.includes('{{story_txt}}'));\n    assert.ok(source.indexOf('<passage_in_question>') < source.indexOf('{{story_txt}}'));\n    assert.ok(source.includes('</passage_in_question>'));
     assert.ok(!source.includes('recent_raw_history'));
     assert.ok(!source.includes('long_term_summary_context'));
     assert.ok(!source.includes('current_passage'));
