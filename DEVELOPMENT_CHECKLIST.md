@@ -60,6 +60,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
 - [ ] Verify credentials are not exposed in logs, exports, or UI text.
 - [ ] Test timeout, retry, malformed response, empty response, and interrupted-generation handling.
+- [ ] Ensure unexpected provider response bodies/previews are never written to logs or surfaced in thrown error messages.
 
 ## Phase 6 — UI, accessibility, and mobile use
 
