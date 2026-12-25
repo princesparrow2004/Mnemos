@@ -14,16 +14,16 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
 - [ ] **Permanent UI/documentation parity rule:** Whenever runtime behavior, defaults, constraints, or feature scope changes, search and update every related settings label, helper text, tooltip, dialog, notification, and user-facing document in the same change. Before marking work complete or merging, compare the user-visible copy against the actual implementation and add regression coverage for important contractual wording. Never leave descriptions that claim disabled behavior is still active.
 
-## Agreed feature — three-section summarizer context with bounded recent raw history
+## Agreed change — summary-only summarizer context (surgical revert of PR #12)
 
-- [x] Added a configurable Recent Raw History Window under Summarization Pacing (default 1 completed preceding batch; 0 disables; bounded maximum 5).
-- [x] Split the outbound prompt into long-term saved summaries, recent raw history, and the current passage. Excluded every active summary whose source span overlaps the raw-history window so the same events are not represented twice.
-- [x] Persisted only successfully completed batch source ranges; raw messages are exposed only from committed ranges after the preceding batch's summary, coverage, ghosting, and metadata are saved. Failed metadata writes roll the range back in memory.
-- [x] Preserved metadata-only batch discovery and strict sequential processing; future and failed/incomplete batch text is never eligible as history. Recent range anchors are remapped alongside existing chat deletion and branch repair.
-- [x] Counted all three sections and prompts against the 30,000-token ceiling. When necessary, the oldest raw-history batch is dropped first while preserving the immediate predecessor; the active batch is reduced next, and an oversized one-turn request is refused.
-- [x] Added regression tests for default/zero/multiple windows, immediate-predecessor selection, summary/raw overlap exclusion, completed-only persistence, three-section prompt labels, and the budget contract.
-- [x] GitHub Actions run #233 passed: all runtime syntax checks and 57 Node tests (0 failures).
-- [ ] Validate the feature on the user's large SillyTavern chat with Gemini 3.5 Flash Lite; automated tests do not replace live provider/device validation.
+- [x] Removed the Recent Raw History Window setting and all raw-history prompt placeholders, prompt-section guidance, and raw previous-batch reads.
+- [x] Restored the original two-part summarizer contract: saved summary context followed by the current passage. Normal and catch-up summarization both use `buildFullContext(0)` and the current batch only.
+- [x] Kept metadata-only turn discovery, strict sequential processing, save-before-next-batch ordering, failed/incomplete batch isolation, and the 30,000-token estimated-input ceiling.
+- [x] Kept conservative source-range repair/remapping and completed-range persistence safeguards; no chat metadata or saved memories are reset or migrated.
+- [x] Updated regression tests to enforce summary-only context, the two-section prompt, sequential persistence, token budgeting, and conservative range handling.
+- [x] GitHub Actions PR run #246 passed: all three runtime syntax checks and 54/54 Node tests; PR #13 merged into dev (merge commit `5b9757338137e9e646c201be201f04455e7e4148`).
+- [ ] Promote the verified dev result to main after the main-targeted PR CI passes.
+- [ ] Validate on the user's large SillyTavern chat with Gemini 3.5 Flash Lite; automated tests do not replace live provider/device validation.
 
 ## Agreed next change — correct Connection Profile settings descriptions
 
@@ -307,3 +307,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - When a promoted summary overlaps recent raw history, Mnemos recursively uses its archived child summaries and retains only non-overlapping older children. This preserves older context without presenting the recent batch twice.
 - Recent history is included as source text without outgoing regex rewrites and includes pinned messages as continuity context. Chat-index reconciliation keeps only complete contiguous ranges; deleted, inserted-through, or branch-truncated batch ranges are discarded rather than widened over messages that were not part of the completed batch.
 - Final CI on dev commit 7c1f6bfb9ba34fa5815bd58c59b3c44eb39b6042: GitHub Actions run #233 passed all three runtime syntax checks and 57/57 Node tests.
+
+
+## Work log — surgical revert of Recent Raw History (2026-12-25)
+
+- Removed the configurable Recent Raw History Window, its UI binding, and the three-section prompt split from the default, built-in preset, legacy, and custom prompt paths.
+- Restored summary-only context followed by the current passage; no preceding raw chat messages are assembled for summarizer requests.
+- Preserved strict sequential catch-up, metadata-only future-turn discovery, completed-batch persistence ordering, failed-batch isolation, the 30,000-token input ceiling, and conservative source-range remapping safeguards.
+- Replaced raw-history-specific tests with regression checks for the two-section prompt and summary-only context; retained coverage for completed-range persistence/remapping.
+- GitHub Actions PR run #246 passed: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`; `node --test tests/*.test.mjs` passed 54/54 (0 failures). PR #13 merged into `dev` as `5b9757338137e9e646c201be201f04455e7e4148`. Main promotion pending its own CI.

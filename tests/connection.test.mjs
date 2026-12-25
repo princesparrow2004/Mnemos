@@ -106,9 +106,6 @@ import {
     estimateContextOverflow,
     replaceMemoryMacros,
     resolveInjectionPlacement,
-    collectNonOverlappingSummaryText,
-    selectRecentBatchRanges,
-    snippetOverlapsRanges,
 } from '../runtime-helpers.mjs';
 
 test('summary assembly is deterministic and appending preserves the prior serialized prefix', () => {
@@ -469,7 +466,7 @@ test('SillyTavern wrapped Connection Profile errors retain their actionable caus
 
 test('catch-up estimates actual summarizer text instead of the numeric character count', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /let summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?recentRawHistoryStr,[\s\S]*?storyTxt,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
+    assert.match(source, /const summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?storyTxt,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
     assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
     assert.doesNotMatch(source, /estimateInputTokens\(promptChars, 3\)/);
     // The previous bug estimated the digits in a numeric length (e.g. "300000"),
@@ -530,15 +527,14 @@ test('catch-up turn discovery is metadata-only and does not read future message 
 
 test('summarizer context contains saved summaries only, not raw chat or pinned messages', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    const start = source.indexOf('function buildFullContext(downToLayer = 0, excludedRanges = [])');
+    const start = source.indexOf('function buildFullContext(downToLayer = 0)');
     const end = source.indexOf('// ─── Prompt Toggle Management', start);
     assert.ok(start >= 0 && end > start);
     const builder = source.slice(start, end);
     assert.match(builder, /store\.layers/);
-    assert.match(builder, /collectNonOverlappingSummaryText\(sn, store\.archive, excludedRanges, seen\)/);
+    assert.match(builder, /parts\.push\(sn\.text\)/);
     assert.doesNotMatch(builder, /SillyTavern\.getContext|chat\[|buildPassageFromRange/);
-    assert.match(source, /function buildFullContext\(downToLayer = 0, excludedRanges = \[\]\)/);
-    assert.match(source, /collectNonOverlappingSummaryText\(sn, store\.archive, excludedRanges, seen\)/);
+    assert.equal((source.match(/const contextStr = buildFullContext\(0\); \/\/ Saved summary snippets only; never raw chat history\./g) || []).length, 2);
     assert.doesNotMatch(source, /const contextStr = withPinnedContext\(buildFullContext\(0\)/);
 });
 
@@ -549,18 +545,12 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.ok(workerStart >= 0 && workerEnd > workerStart);
     const worker = source.slice(workerStart, workerEnd);
     assert.match(worker, /buildPassageFromRange\(chat, passageStart, endIdx\)/);
-    assert.match(worker, /let summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?recentRawHistoryStr,[\s\S]*?storyTxt,[\s\S]*?\]\.join\(/);
+    assert.ok(worker.includes("const summarizerInput = [contextStr, storyTxt"));
     assert.ok(worker.includes(".join('\\n')"));
-    assert.match(worker, /await callSummarizer\(storyTxt, contextStr, '', recentRawHistoryStr\)/);
+    assert.match(worker, /await callSummarizer\(storyTxt, contextStr\)/);
     const snippetPush = worker.indexOf('store.layers[0].push');
     const firstPersistAfterPush = worker.indexOf('await saveChatStore()', snippetPush);
-    const completedRangeCommit = worker.indexOf('await recordCompletedBatchRange(store, passageStart, endIdx)');
-    assert.ok(worker.indexOf("await callSummarizer(storyTxt, contextStr, '', recentRawHistoryStr)") < snippetPush);
-    assert.ok(snippetPush >= 0 && firstPersistAfterPush > snippetPush);
-    assert.ok(completedRangeCommit > worker.lastIndexOf('await saveChatStore()'));
-    assert.ok(completedRangeCommit > worker.indexOf('if (!summary)'));
-    assert.match(worker, /if \(!summary\)[\s\S]*?return false/);
-    assert.match(worker, /await recordCompletedBatchRange\(store, passageStart, endIdx\)/);
+    assert.ok(worker.indexOf('await callSummarizer(storyTxt, contextStr)') < snippetPush);
     assert.ok(snippetPush >= 0 && firstPersistAfterPush > snippetPush);
     assert.match(worker, /await saveChatStore\(\);[\s\S]*?await ghostMessagesUpTo\(endIdx, passageStart\)[\s\S]*?await saveChatStore\(\);[\s\S]*?return true/);
 
@@ -574,72 +564,31 @@ test('catch-up awaits and persists one bounded batch before discovering the next
 });
 
 
-test('recent raw history selects only the newest committed batches strictly before the active passage', () => {
-    const completed = [[0, 8], [9, 17], [18, 26], [27, 35]];
-    assert.deepEqual(selectRecentBatchRanges(completed, 36, 1), [[27, 35]]);
-    assert.deepEqual(selectRecentBatchRanges(completed, 36, 2), [[18, 26], [27, 35]]);
-    assert.deepEqual(selectRecentBatchRanges(completed, 36, 0), []);
-    assert.deepEqual(selectRecentBatchRanges(completed, 27, 5), [[0, 8], [9, 17], [18, 26]]);
-    assert.deepEqual(selectRecentBatchRanges([...completed, [36, 44]], 36, 99), completed);
-    const sixCompleted = [[0, 5], [6, 11], [12, 17], [18, 23], [24, 29], [30, 35]];
-    assert.deepEqual(selectRecentBatchRanges(sixCompleted, 36, 99), sixCompleted.slice(-5));
-});
-
-test('long-term summaries overlapping the recent raw window are excluded', () => {
-    const recent = [[20, 29]];
-    assert.equal(snippetOverlapsRanges({ span: [0, 19] }, recent), false);
-    assert.equal(snippetOverlapsRanges({ turnRange: [20, 29] }, recent), true);
-    assert.equal(snippetOverlapsRanges({ span: [0, 35] }, recent), true);
-    assert.equal(snippetOverlapsRanges({ span: [30, 40] }, recent), false);
-    assert.equal(snippetOverlapsRanges({ text: 'legacy summary without range' }, recent), false);
-});
-
-test('Recent Raw History Window defaults to one and is configurable from zero to five in Summarization Pacing', async () => {
-    const [runtime, settings] = await Promise.all([
-        readFile(new URL('../index.js', import.meta.url), 'utf8'),
-        readFile(new URL('../settings.html', import.meta.url), 'utf8'),
-    ]);
-    assert.match(runtime, /recentRawHistoryWindow: 1/);
-    assert.match(runtime, /recentRawHistoryWindow \?\? 1/);
-    assert.match(runtime, /recordCompletedBatchRange\(store, passageStart, endIdx\)/);
-    assert.match(runtime, /selectRecentBatchRanges\(store\.recentBatchRanges, currentStartIdx, requestedWindow\)/);
-    assert.match(runtime, /collectNonOverlappingSummaryText\(sn, store\.archive, excludedRanges, seen\)/);
-    assert.match(settings, /Recent Raw History Window/);
-    assert.match(settings, /id="sc_recent_raw_history_window" min="0" max="5"/);
-    assert.match(settings, /Default 1 includes only the immediately preceding batch; 0 disables it/);
-    assert.match(runtime, /while \(estimatedInputTokens > TUNING\.maxBatchInputTokens && historyWindow > 0\)/);
-    assert.match(runtime, /survivors\.length !== b - a \+ 1/);
-    assert.match(runtime, /end - start \+ 1 === survivors\.length/);
-    assert.match(runtime, /end < chatLength/);
-});
-
-test('three-section summarizer prompt separates older summaries, completed raw history, and current passage', async () => {
+test('summarizer prompt uses two clear sections: saved summary context and current passage', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /<long_term_summary_context>[\s\S]*?\{\{context_str\}\}[\s\S]*?<\/long_term_summary_context>/);
-    assert.match(source, /<recent_raw_history>[\s\S]*?\{\{recent_raw_history\}\}[\s\S]*?<\/recent_raw_history>/);
-    assert.match(source, /<current_passage>[\s\S]*?\{\{story_txt\}\}[\s\S]*?<\/current_passage>/);
-    assert.match(source, /use it for nuance, continuity, voice, and relationships, but do not summarize those events again/);
-    assert.match(source, /SUMMARIZER_SECTION_GUIDANCE/);
-    assert.match(source, /prompt \+= `\\n\\n\$\{SUMMARIZER_SECTION_GUIDANCE\}`/);
-    assert.equal((source.match(/SUMMARIZER_SECTION_GUIDANCE\]\.join/g) || []).length, 4);
-    assert.match(source, /recordCompletedBatchRange\(store, passageStart, endIdx\)[\s\S]*?await saveChatStore\(\)/);
+    const start = source.indexOf('const NARRATIVE_FACT_EXTRACTOR_PROMPT');
+    const end = source.indexOf('const defaultSettings', start);
+    const prompt = source.slice(start, end);
+    assert.ok(prompt.includes('<prior_context>'));
+    assert.ok(prompt.includes('{{context_str}}'));
+    assert.ok(prompt.indexOf('<prior_context>') < prompt.indexOf('{{context_str}}'));
+    assert.ok(prompt.includes('</prior_context>'));
+    assert.ok(prompt.includes('<passage_in_question>'));
+    assert.ok(prompt.includes('{{story_txt}}'));
+    assert.ok(prompt.indexOf('<passage_in_question>') < prompt.indexOf('{{story_txt}}'));
+    assert.ok(prompt.includes('</passage_in_question>'));
+    assert.ok(!source.includes('recent_raw_history'));
+    assert.ok(!source.includes('long_term_summary_context'));
+    assert.ok(!source.includes('current_passage'));
+    assert.ok(!source.includes('SUMMARIZER_SECTION_GUIDANCE'));
+    assert.ok(source.includes('const prompt = (promptOverride || s.summarizerUserPrompt)'));
 });
 
-
-test('a merged long-term summary is decomposed to retain older children without duplicating the raw-history batch', () => {
-    const archive = {
-        oldA: { id: 'oldA', text: 'Earlier setup', turnRange: [0, 9], span: [0, 9] },
-        oldB: { id: 'oldB', text: 'Earlier relationship shift', turnRange: [10, 19], span: [10, 19] },
-        recent: { id: 'recent', text: 'Compressed previous batch', turnRange: [20, 29], span: [20, 29] },
-    };
-    const merged = {
-        id: 'meta',
-        text: 'Combined old and recent events',
-        span: [0, 29],
-        sources: ['oldA', 'oldB', 'recent'],
-    };
-    assert.deepEqual(
-        collectNonOverlappingSummaryText(merged, archive, [[20, 29]]),
-        ['Earlier setup', 'Earlier relationship shift'],
-    );
+test('completed source ranges remain committed and conservatively remapped', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.ok(source.includes('async function recordCompletedBatchRange(store, startIdx, endIdx)'));
+    assert.ok(source.includes('store.recentBatchRanges = previous'));
+    assert.ok(source.includes('end < chatLength'));
+    assert.ok(source.includes('survivors.length !== b - a + 1'));
+    assert.ok(source.includes('end - start + 1 === survivors.length'));
 });
