@@ -2672,12 +2672,6 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
     trace('  eligibleTurns after filtering:', eligibleTurns.length);
 
     if (eligibleTurns.length === 0) {
-        // Never hide messages when the metadata claims coverage but there is no
-        // summary to back it up. This can occur after an interrupted/legacy run.
-        if (store.summarizedUpTo >= 0 && countSnippets(store.layers) === 0) {
-            log('Catch-up blocked: summarizedUpTo points into this chat but no summary snippets exist; preserving all messages.');
-            return BATCH_NO_ELIGIBLE;
-        }
         log('All visible turns are already summarized — repairing ghosting...');
         const turnsToGhost = visibleTurns.filter(t => t.index <= store.summarizedUpTo);
         for (const t of turnsToGhost) {
@@ -2790,6 +2784,12 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
     trace('  eligibleTurns after filtering:', eligibleTurns.length);
 
     if (eligibleTurns.length === 0) {
+        // Never hide messages when the metadata claims coverage but there is no
+        // summary to back it up. This can occur after an interrupted/legacy run.
+        if (store.summarizedUpTo >= 0 && countSnippets(store.layers) === 0) {
+            log('Catch-up blocked: summarizedUpTo points into this chat but no summary snippets exist; preserving all messages.');
+            return BATCH_NO_ELIGIBLE;
+        }
         log('All visible turns are already summarized — repairing ghosting...');
         const turnsToGhost = visibleTurns.filter(t => t.index <= store.summarizedUpTo);
         for (const t of turnsToGhost) {
