@@ -110,7 +110,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ## High priority — large-chat load lag even with no memories
 
-- [ ] User reports that Mnemos lags when opening a chat containing thousands of messages even when the chat has no saved Mnemos memories; the lag does not occur when no chat is open. Original SummaryCeption reportedly did not show this lag. This points to chat-open / chat-change work rather than only the Memory drawer renderer.
-- [ ] Initial source suspects on dev: `updateUI()` unconditionally filters the entire chat to count `sc_ghosted` messages; `updateInjection()` calls `memoryPlacedInMessage()`, which calls `memoryMacroInChat()` and scans the full chat with `.some()`; delayed `onChatChanged()` also invokes mutation/branch/edit reconciliation and pin-button refresh. These are candidates, not yet proven as the sole cause.
-- [ ] Profile and implement an empty-store fast path without bypassing required reconciliation for chats with real Mnemos snippets, ghost markers, pins, or memory macros. Do not change or delete chat data.
-- [ ] Regression coverage and real Android/SillyTavern validation required. The earlier dropdown-only optimization is insufficient to close this issue.
+- [x] Implemented an empty-store fast path in `updateInjection()`: when there are no snippets, it skips `memoryPlacedInMessage()` and the full-chat macro scan, while clearing any previously injected block. The generation interceptor's populated-memory path remains intact.
+- [x] Replaced routine full-chat ghost counting in `updateUI()` with the maintained `ghostedIndices` metadata count. Existing ghost/unghost/import/branch-remap/reset paths continue maintaining it.
+- [x] Added source-contract regression tests that check the fast paths and verify populated-memory macro placement still calls the existing extraction/injection functions.
+- [ ] Remaining suspects: delayed `onChatChanged()` reconciliation, `refreshPinButtons()`, and `updatePassagePreview()` → `planNextBatch()` still perform history/DOM work and need profiling. The fast paths are not yet proven to eliminate the reported lag.
+- [ ] Full CI and real Android/SillyTavern validation required; no live-device result is claimed. No chat messages or saved memories were modified.
