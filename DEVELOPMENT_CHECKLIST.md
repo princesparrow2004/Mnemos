@@ -17,11 +17,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed investigation — oversized first catch-up passage and Regex expansion
 
-- [ ] Reproduce and explain the mismatch between raw chat size, live assistant-turn discovery, eligible turns, passage source range, and estimated request tokens; do not assume the full chat is sent merely because the chat-wide token display is large.
-- [ ] Measure the exact pre-regex and post-regex passage sizes for the selected catch-up range. Ensure outgoing Regex expansion cannot bypass the request-input ceiling, and expose safe diagnostics without logging message contents.
-- [ ] Implement sequential, source-anchored catch-up segmentation for oversized ranges where safe; never advance coverage or ghost a message until its corresponding segment has a non-empty saved summary. Preserve chronological order, retry safety, branch/deletion remapping, and existing completed-batch persistence safeguards.
-- [ ] If an individual message cannot be safely segmented within the budget, refuse that request without changing coverage or hiding source messages.
-- [ ] Add regression tests for sparse assistant-turn chats, large user-message gaps, Regex expansion, oversized single messages, sequential segment persistence, and interrupted/failed segments.
+- [x] Corrected the source diagnosis: the worker sends the contiguous range from `summarizedUpTo + 1` through the selected assistant turn, not necessarily the entire chat; a sparse assistant-turn list can nevertheless create a very large passage. Added numeric source-range and raw/post-Regex character diagnostics without logging message contents.
+- [x] Added raw and post-Regex character measurements. The existing 30,000-token estimated-input ceiling evaluates the transformed passage plus saved summary context and summarizer prompts, so Regex expansion is included in the refusal/splitting decision.
+- [x] Implemented recursive message-boundary segmentation for oversized one-turn ranges. Each prefix is summarized and persisted before the catch-up loop replans the suffix; `summarizedUpTo` and ghosting advance only after a non-empty summary. A one-message segment that still exceeds budget is refused without advancing coverage.
+- [x] Oversized single-message ranges retain the existing safe refusal path; no pointer advancement or ghosting occurs.
+- [x] Added regression checks for message-boundary splitting, save-before-pointer ordering, the 30,000-token guard, and numeric pre/post-Regex diagnostics. CI pending.
 - [ ] Validate on a copied large SillyTavern chat with Regex both enabled and disabled; no live device result is claimed from automated tests alone.
 
 ## Agreed change — summary-only summarizer context (surgical revert of PR #12)
