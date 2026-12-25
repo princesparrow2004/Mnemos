@@ -128,4 +128,4 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Added a chat-ID plus generation-token guard for delayed/background work. Chat changes invalidate pending callbacks and abort active summarization; disabling Mnemos invalidates work, clears delayed timers, and aborts active summarization.
 - Guarded stale-snippet regeneration, delayed summarization, branch repair callbacks, deletion repair, delayed edit checks, prompt-measure bookkeeping, and pacing readout updates. Async failures are caught and logged rather than left as unhandled rejections.
 - Added regression tests for prompt assembly, prefix stability across append/merge, macro behavior, placement settings, async guard invalidation, and runtime wiring.
-- GitHub Actions run #42 passed on 2026-12-25: runtime syntax checks and 21 Node tests. Live SillyTavern/provider prompt-cache behavior remains deferred and is not claimed as verified.
+- GitHub Actions run #45 passed on 2026-12-25: runtime syntax checks and 21 Node tests (including the final chat-switch/disable state reset). Live SillyTavern/provider prompt-cache behavior remains deferred and is not claimed as verified.
