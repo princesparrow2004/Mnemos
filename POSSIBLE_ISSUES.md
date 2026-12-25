@@ -25,7 +25,6 @@ Entries are not automatically confirmed bugs. Verify each against the current co
 
 ## Medium priority — runtime and SillyTavern compatibility
 
-- [ ] **Connection Profile prompt-stack leakage.** The current `sendViaProfile()` call sets `includePreset: true` and `includeInstruct: true`, allowing host RP preset/instruct content to be added to Mnemos summarization requests. Required contract: send only Mnemos's explicit system prompt and chat-history user prompt; retain the selected profile only for provider/endpoint/credentials/model routing. Add request-option regression coverage and verify the SillyTavern API honors both false flags.
 
 - [ ] **Extension template path.** Verify `renderExtensionTemplateAsync('third-party/Mnemos', 'settings', {})` matches the actual installed folder name and loads settings successfully.
 - [ ] **Generate-interceptor registration.** Verify the manifest's `mnemosGenerateInterceptor` name is registered and called by SillyTavern on supported versions.
