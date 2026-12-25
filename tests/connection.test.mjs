@@ -5,6 +5,7 @@ import {
     buildOpenAIEndpoint,
     classifyConnectionError,
     extractRetryAfterMs,
+    planCatchupBatches,
     redactCredentials,
     textTokenCacheKey,
     waitForRetry,
@@ -347,4 +348,46 @@ test('catch-up stops after the first failed batch and leaves source coverage unc
     assert.match(source, /Catch-up paused after a failed batch[\s\S]*?No messages were marked summarized/);
     assert.match(source, /if \(lastSummarizerFailure\) \{[\s\S]*?break;/);
     assert.match(source, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
+});
+
+
+test('catch-up plan counts assistant turns, not raw alternating chat messages', () => {
+    const chat = Array.from({ length: 2140 }, (_, index) => ({
+        index,
+        is_user: index % 2 === 0,
+        mes: 'message ' + index,
+    }));
+    const assistantTurns = chat
+        .filter(message => !message.is_user)
+        .map(message => ({ index: message.index, mes: message.mes }));
+    const plan = planCatchupBatches({
+        turns: assistantTurns,
+        summarizedUpTo: -1,
+        keepTurns: 15,
+        turnsPerBatch: 10,
+    });
+    assert.equal(plan.eligibleCount, 1070);
+    assert.equal(plan.overflow, 1055);
+    assert.equal(plan.totalBatches, 106);
+    assert.deepEqual(plan.batchSizes.slice(0, 3), [10, 10, 10]);
+    assert.equal(plan.batchSizes.at(-1), 5);
+    assert.equal(plan.batchSizes.reduce((sum, size) => sum + size, 0), 1055);
+});
+
+test('catch-up plan excludes already-covered assistant indices and clamps invalid batch sizes', () => {
+    const turns = Array.from({ length: 30 }, (_, index) => ({ index: index * 2, mes: 'turn ' + index }));
+    const plan = planCatchupBatches({ turns, summarizedUpTo: 19, keepTurns: 5, turnsPerBatch: 10 });
+    assert.equal(plan.eligibleCount, 20);
+    assert.equal(plan.overflow, 15);
+    assert.equal(plan.totalBatches, 2);
+    assert.deepEqual(plan.batchSizes, [10, 5]);
+    assert.equal(planCatchupBatches({ turns, keepTurns: 0, turnsPerBatch: 0 }).batchSize, 1);
+});
+
+test('catch-up runtime plans and loop both use pointer-aware eligible-turn counts', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /planCatchupBatches\(\{ turns: visibleTurns, summarizedUpTo: initialStore\.summarizedUpTo/);
+    assert.match(source, /planCatchupBatches\(\{ turns: currentVisible, summarizedUpTo: getChatStore\(\)\.summarizedUpTo/);
+    assert.match(source, /if \(currentPlan\.overflow <= 0\)/);
+    assert.match(source, /return BATCH_EMPTY_SKIP;/);
 });
