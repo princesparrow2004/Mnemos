@@ -72,11 +72,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed next change — provider quota errors and catch-up failure handling
 
-- [ ] Parse wrapped provider quota/rate-limit errors from Connection Profile failures (including Google Gemini `429 RESOURCE_EXHAUSTED`) without exposing provider response bodies or credentials.
-- [ ] Honor provider retry-after guidance, including retry delays embedded in wrapped Google error messages; keep retry waits abortable and bounded.
-- [ ] Stop catch-up immediately on a non-retryable batch failure instead of issuing the same failed batch repeatedly; preserve source coverage and retry on a later eligible trigger.
-- [ ] Improve user-facing quota notifications so they distinguish provider rate limits from invalid Connection Profile configuration and explain when retry will occur.
-- [ ] Add regression tests for wrapped Gemini 429/quota errors, retry-delay extraction, true non-retryable profile failures, catch-up stop behavior, and safe notification text.
+- [x] Parse wrapped provider quota/rate-limit errors from Connection Profile failures (including Google Gemini `429 RESOURCE_EXHAUSTED`) without exposing provider response bodies or credentials.
+- [x] Honor provider retry-after guidance, including retry delays embedded in wrapped Google error messages; keep retry waits abortable and bounded.
+- [x] Stop catch-up immediately after a failed batch instead of issuing later batches; preserve source coverage and retry on a later eligible trigger.
+- [x] Improve user-facing quota notifications so they distinguish provider rate limits from invalid Connection Profile configuration and explain when retry will occur.
+- [x] Add regression tests for wrapped Gemini 429/quota errors, retry-delay extraction, true non-retryable profile failures, catch-up stop behavior, and safe notification text.
 
 ## Phase 5 — Connections and summarizer reliability
 
@@ -171,6 +171,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Added a permanent working rule: every behavior change must include a same-change audit of related labels, helper text, tooltips, dialogs, notifications, and documentation, with regression coverage for important contractual wording.
 
 
-## Work log — provider quota and catch-up handling (planned)
+## Work log — provider quota and catch-up handling
 
-- Investigating Google Gemini 429 `RESOURCE_EXHAUSTED` errors wrapped by SillyTavern Connection Profiles. The current structured-status-only classifier can miss the embedded status and incorrectly mark the failure non-retryable. Catch-up also continues through consecutive failed batches instead of stopping immediately on a non-retryable failure.
+- Added explicit parsing for wrapped HTTP status markers and `RESOURCE_EXHAUSTED`; arbitrary mentions of status numbers remain non-retryable. Extracted retry delays from structured headers/fields and explicit Google `Please retry in ...s` messages, then preserved the delay across the Connection Profile error wrapper.
+- Connection Profile quota failures now have a distinct, safe user-facing message. Catch-up stops after the first failed batch rather than issuing later batches; failed source ranges remain unsummarized. Added regression tests for wrapped Gemini 429 errors, retry-delay extraction, false-positive rejection, and catch-up stop behavior. CI verification pending.
