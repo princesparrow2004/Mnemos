@@ -93,3 +93,12 @@ test('routine UI refresh uses maintained ghost metadata instead of scanning the 
     assert.match(ui, /const ghostedCount = store\.ghostedIndices\.length;/);
     assert.doesNotMatch(ui, /chat\.filter\(m => m\.extra\?\.sc_ghosted\)/);
 });
+
+
+test('routine UI refresh does not build the full-history Next Turn preview', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const ui = source.slice(source.indexOf('function updateUI()'), source.indexOf('// ─── Settings UI', source.indexOf('function updateUI()') + 20));
+    assert.doesNotMatch(ui, /updatePassagePreview\(\)/);
+    const events = source.slice(source.indexOf('function bindUIEvents()'), source.indexOf('// ─── Initialization'));
+    assert.match(events, /#sc_refresh_passage_preview[^\n]*updatePassagePreview\(\)/);
+});
