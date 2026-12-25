@@ -178,7 +178,7 @@
                                 <div class="sc-setting-row">
                                     <label for="mnemos_profile_reasoning_mode">
                                         <span>Reasoning / Thinking Mode</span>
-                                        <small>Auto leaves the field unset. Gemini No-Think sets thinkingBudget to 0.</small>
+                                        <small>Reasoning controls are independent of Gemini safety-filter settings.</small>
                                     </label>
                                     <select id="mnemos_profile_reasoning_mode" class="text_pole">
                                         <option value="auto">Auto / Provider Default</option>
@@ -186,11 +186,20 @@
                                         <option value="low">Low</option>
                                         <option value="medium">Medium</option>
                                         <option value="high">High</option>
-                                        <option value="gemini-no-think">Gemini No-Think (thinkingBudget: 0)</option>
+                                    </select>
+                                </div>
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_gemini_safety_mode">
+                                        <span>Gemini Safety Filters</span>
+                                        <small>BLOCK_NONE disables configurable Gemini response blocking across all four supported harm categories.</small>
+                                    </label>
+                                    <select id="mnemos_profile_gemini_safety_mode" class="text_pole">
+                                        <option value="default">Provider Default</option>
+                                        <option value="block-none">BLOCK_NONE (all categories)</option>
                                     </select>
                                 </div>
                                 <div class="sc-button-row">
-                                    <button id="mnemos_profile_gemini_no_think" class="menu_button" type="button">Gemini No-Think</button>
+                                    <button id="mnemos_profile_gemini_block_none" class="menu_button" type="button">Gemini BLOCK_NONE</button>
                                     <button id="mnemos_profile_reasoning_none" class="menu_button" type="button">Reasoning: None</button>
                                 </div>
                             </div>

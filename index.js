@@ -226,7 +226,8 @@ const defaultSettings = Object.freeze({
     profileTopP: 1.0,
     profileFrequencyPenalty: 0.0,
     profilePresencePenalty: 0.0,
-    profileReasoningMode: 'auto',          // auto | none | low | medium | high | gemini-no-think
+    profileReasoningMode: 'auto',          // auto | none | low | medium | high
+    profileGeminiSafetyMode: 'default',    // default | block-none
     connectionProfileId: '',              // ID of selected ST Connection Profile
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: '',
@@ -4867,14 +4868,24 @@ function initConnectionUI() {
     }
     const profileReasoningMode = document.getElementById('mnemos_profile_reasoning_mode');
     if (profileReasoningMode) {
-        profileReasoningMode.value = s().profileReasoningMode || 'auto';
+        const allowedReasoningModes = ['auto', 'none', 'low', 'medium', 'high'];
+        if (!allowedReasoningModes.includes(s().profileReasoningMode)) s().profileReasoningMode = 'auto';
+        profileReasoningMode.value = s().profileReasoningMode;
         profileReasoningMode.addEventListener('change', () => {
             s().profileReasoningMode = profileReasoningMode.value;
             save();
         });
     }
+    const profileGeminiSafetyMode = document.getElementById('mnemos_profile_gemini_safety_mode');
+    if (profileGeminiSafetyMode) {
+        profileGeminiSafetyMode.value = s().profileGeminiSafetyMode || 'default';
+        profileGeminiSafetyMode.addEventListener('change', () => {
+            s().profileGeminiSafetyMode = profileGeminiSafetyMode.value;
+            save();
+        });
+    }
     for (const [id, mode] of [
-        ['mnemos_profile_gemini_no_think', 'gemini-no-think'],
+        ['mnemos_profile_gemini_block_none', 'gemini-block-none'],
         ['mnemos_profile_reasoning_none', 'reasoning-none'],
     ]) {
         const button = document.getElementById(id);
