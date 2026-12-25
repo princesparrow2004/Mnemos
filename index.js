@@ -2773,7 +2773,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
 
 // ─── Core: Inner Batch for Catchup ───────────────────────────────────
 
-async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
+async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onBatchSizeReduced = null) {
     trace('>>> ENTERING summarizeOneBatchFromTurns');
     trace('  visibleTurns:', visibleTurns?.length ?? 'UNDEFINED');
 
@@ -2864,10 +2864,11 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity) {
             if (batch.length > 1) {
                 const reducedSize = batch.length - 1;
                 trace(`  Batch exceeds input ceiling; reducing from ${batch.length} to ${reducedSize} assistant turns.`);
-                return await summarizeOneBatchFromTurns(visibleTurns, reducedSize);
+                if (typeof onBatchSizeReduced === 'function') onBatchSizeReduced(reducedSize);
+                return await summarizeOneBatchFromTurns(visibleTurns, reducedSize, onBatchSizeReduced);
             }
             toastr.error(
-                `This single assistant turn is too large for Mnemos' safety limit (~${estimatedInputTokens.toLocaleString()} estimated input tokens; limit ${TUNING.maxBatchInputTokens.toLocaleString()}). It was not sent. Reduce the passage or summarize it manually.`,
+                `This one-turn passage plus its context is too large for Mnemos' safety limit (~${estimatedInputTokens.toLocaleString()} estimated input tokens; limit ${TUNING.maxBatchInputTokens.toLocaleString()}). It was not sent. Reduce the passage or summarize it manually.`,
                 TOAST_TITLE,
                 { timeOut: TUNING.toastExtended }
             );
@@ -2935,12 +2936,12 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
     const s = getSettings();
     const initialStore = getChatStore();
     const initialPlan = planCatchupBatches({ turns: visibleTurns, summarizedUpTo: initialStore.summarizedUpTo, keepTurns: keep, turnsPerBatch: s.turnsPerSummary });
-    const totalBatches = initialPlan.totalBatches;
+    let totalBatches = initialPlan.totalBatches;
     let completed = 0;
     let skipped = 0;
     let failed = 0;
     let cancelled = false;
-    let blockedByInconsistentCoverage = false;
+    let stoppedSafely = false;
 
     trace('  totalBatches calculated:', totalBatches, 'eligible assistant turns:', initialPlan.eligibleCount, 'batch sizes:', initialPlan.batchSizes);
     if (initialPlan.overflow <= 0) {
@@ -2986,7 +2987,11 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
             }
 
             trace('  About to call summarizeOneBatchFromTurns...');
-            const result = await summarizeOneBatchFromTurns(currentVisible, currentPlan.overflow);
+            const result = await summarizeOneBatchFromTurns(currentVisible, currentPlan.overflow, reducedBatchSize => {
+                const alreadyProcessed = completed + skipped;
+                totalBatches = Math.max(alreadyProcessed + 1, alreadyProcessed + Math.ceil(currentPlan.overflow / reducedBatchSize));
+                trace('  Updated planned total after token-based batch reduction:', totalBatches);
+            });
 
             if (result === true) {
                 trace('  >>> summarizeOneBatchFromTurns returned SUCCESS');
@@ -2997,7 +3002,7 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 skipped++;
                 consecutiveFailures = 0;
             } else if (result === BATCH_INPUT_TOO_LARGE) {
-                blockedByInconsistentCoverage = true;
+                stoppedSafely = true;
                 toastr.warning('Catch-up paused before sending an oversized single-turn request. No messages were marked summarized; shorten that turn or process it manually.', TOAST_TITLE, { timeOut: TUNING.toastExtended });
                 break;
             } else if (result === BATCH_NO_ELIGIBLE) {
@@ -3057,7 +3062,7 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 TOAST_TITLE,
                 { timeOut: TUNING.toastLonger }
             );
-        } else if (blockedByInconsistentCoverage) {
+        } else if (stoppedSafely) {
             trace('Catch-up stopped because saved coverage has no summary snippets.');
         } else if (failed === 0) {
             toastr.success(
