@@ -44,7 +44,7 @@ const LABEL_ASSISTANT = 'Assistant';
 const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // summarizeOneBatchFromTurns: nothing to summarize, not a failure
 const ABORTED_BY_USER = 'Aborted by user';
 const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Chat Completion
-// Typed into a chat message, this places the memory block there instead of the
+// Typed into a chat message (using {{mnemos}} or legacy {{summaryception}}), this places the memory block there instead of the
 // chosen position. Deliberately not registered as a SillyTavern macro: unknown
 // macros are left as typed, so the message keeps it and each prompt gets the
 // current memory (a registered macro would be baked in when the message is sent).
@@ -398,6 +398,13 @@ function debugVisibleTurns(chat, store) {
 
 function getSettings() {
     const { extensionSettings } = SillyTavern.getContext();
+    // One-time, copy-only migration from the original SummaryCeption namespace.
+    // Keep the legacy key intact so rollback and other installed extensions remain safe.
+    let migratedLegacySettings = false;
+    if (!extensionSettings[MODULE_NAME] && extensionSettings.summaryception && typeof extensionSettings.summaryception === 'object') {
+        extensionSettings[MODULE_NAME] = structuredClone(extensionSettings.summaryception);
+        migratedLegacySettings = true;
+    }
     if (!extensionSettings[MODULE_NAME]) {
         extensionSettings[MODULE_NAME] = structuredClone(defaultSettings);
     }
@@ -419,6 +426,10 @@ function getSettings() {
             extensionSettings[MODULE_NAME][key] = defaultSettings[key];
         }
     }
+    if (migratedLegacySettings) {
+        log('Migrated existing SummaryCeption settings to Mnemos; original settings were preserved.');
+        SillyTavern.getContext().saveSettingsDebounced();
+    }
     return extensionSettings[MODULE_NAME];
 }
 
@@ -427,7 +438,15 @@ function saveSettings() {
 }
 
 function getChatStore() {
-    const { chatMetadata } = SillyTavern.getContext();
+    const ctx = SillyTavern.getContext();
+    const { chatMetadata } = ctx;
+    // Copy legacy per-chat memory once. Never delete or mutate the original
+    // SummaryCeption namespace, and never overwrite an existing Mnemos store.
+    if (!chatMetadata[MODULE_NAME] && chatMetadata.summaryception && typeof chatMetadata.summaryception === 'object') {
+        chatMetadata[MODULE_NAME] = structuredClone(chatMetadata.summaryception);
+        log('Migrated existing SummaryCeption chat memory to Mnemos; original metadata was preserved.');
+        Promise.resolve(ctx.saveMetadata()).catch(error => console.error(LOG_PREFIX, 'Failed to persist migrated chat metadata:', error));
+    }
     if (!chatMetadata[MODULE_NAME]) {
         chatMetadata[MODULE_NAME] = {
             layers: [],
