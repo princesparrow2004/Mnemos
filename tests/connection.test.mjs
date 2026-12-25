@@ -106,6 +106,7 @@ import {
     estimateContextOverflow,
     replaceMemoryMacros,
     resolveInjectionPlacement,
+    collectNonOverlappingSummaryText,
     selectRecentBatchRanges,
     snippetOverlapsRanges,
 } from '../runtime-helpers.mjs';
@@ -614,4 +615,23 @@ test('three-section summarizer prompt separates older summaries, completed raw h
     assert.match(source, /<current_passage>[\s\S]*?\{\{story_txt\}\}[\s\S]*?<\/current_passage>/);
     assert.match(source, /use it for nuance, continuity, voice, and relationships, but do not summarize those events again/);
     assert.match(source, /recordCompletedBatchRange\(store, passageStart, endIdx\)[\s\S]*?await saveChatStore\(\)/);
+});
+
+
+test('a merged long-term summary is decomposed to retain older children without duplicating the raw-history batch', () => {
+    const archive = {
+        oldA: { id: 'oldA', text: 'Earlier setup', turnRange: [0, 9], span: [0, 9] },
+        oldB: { id: 'oldB', text: 'Earlier relationship shift', turnRange: [10, 19], span: [10, 19] },
+        recent: { id: 'recent', text: 'Compressed previous batch', turnRange: [20, 29], span: [20, 29] },
+    };
+    const merged = {
+        id: 'meta',
+        text: 'Combined old and recent events',
+        span: [0, 29],
+        sources: ['oldA', 'oldB', 'recent'],
+    };
+    assert.deepEqual(
+        collectNonOverlappingSummaryText(merged, archive, [[20, 29]]),
+        ['Earlier setup', 'Earlier relationship shift'],
+    );
 });
