@@ -106,3 +106,12 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 ## High priority — Memory drawer freezes on open
 
 - [ ] **Opening the nested Memory drawer freezes the SillyTavern UI.** User reports on 2026-12-25 that it gets stuck every time the Mnemos Memory dropdown is opened. Source review found updateUI() eagerly calls updateSnippetBrowser() even when the nested drawer is closed; that function serializes every active snippet and recursively renders archived source trees through renderSourceTree(). This causes repeated hidden DOM generation during routine UI updates and potentially large synchronous DOM insertion on opening. Implemented on dev: updateUI() skips Snippet Browser generation while Memory is closed, marks it dirty, and refreshes it when the user opens the drawer. Archived lineage descendants render one level at a time when expanded. Regression tests added; live Android/SillyTavern validation with the user's large archive remains pending. UI-only change; stored memory data is untouched.
+
+
+## High priority — large-chat load lag even with no memories
+
+- [x] Implemented an empty-store fast path in `updateInjection()`: when there are no snippets, it skips `memoryPlacedInMessage()` and the full-chat macro scan, while clearing any previously injected block. The generation interceptor's populated-memory path remains intact.
+- [x] Replaced routine full-chat ghost counting in `updateUI()` with the maintained `ghostedIndices` metadata count. Existing ghost/unghost/import/branch-remap/reset paths continue maintaining it.
+- [x] Added source-contract regression tests that check the fast paths and verify populated-memory macro placement still calls the existing extraction/injection functions.
+- [ ] Remaining suspects: delayed `onChatChanged()` reconciliation, `refreshPinButtons()`, and `updatePassagePreview()` → `planNextBatch()` still perform history/DOM work and need profiling. The fast paths are not yet proven to eliminate the reported lag.
+- [ ] Full CI and real Android/SillyTavern validation required; no live-device result is claimed. No chat messages or saved memories were modified.

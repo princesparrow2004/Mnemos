@@ -3288,19 +3288,33 @@ function updateInjection() {
             return;
         }
 
+        // With no saved snippets there is no memory to place. Avoid scanning
+        // the entire chat for macros on every CHAT_CHANGED / UI refresh.
+        // The generation interceptor still handles macro cleanup/placement
+        // when a real summary block exists.
+        const summaryBlock = assembleSummaryBlock() || '';
+        if (!summaryBlock) {
+            if (_lastInjected !== '') {
+                setExtensionPrompt(MODULE_NAME, '', position, depth, scan, role);
+                _lastInjected = '';
+            }
+            _lastPlacementKey = placementKey;
+            return;
+        }
+
         // In a message instead (the interceptor puts it there): leave the regular slot empty.
         const inMessage = memoryPlacedInMessage();
-        const summaryBlock = inMessage ? '' : (assembleSummaryBlock() || '');
+        const blockToInject = inMessage ? '' : summaryBlock;
         const key = `${placementKey}|${inMessage || ''}`;
-        if (summaryBlock === _lastInjected && key === _lastPlacementKey) return;
+        if (blockToInject === _lastInjected && key === _lastPlacementKey) return;
 
-        setExtensionPrompt(MODULE_NAME, summaryBlock, position, depth, scan, role);
-        _lastInjected = summaryBlock;
+        setExtensionPrompt(MODULE_NAME, blockToInject, position, depth, scan, role);
+        _lastInjected = blockToInject;
         _lastPlacementKey = key;
 
         log(inMessage
             ? `Injection: memory placed ${inMessage === 'macro' ? `at ${MEMORY_MACRO} in the chat` : 'after pinned messages'}`
-            : `Injection updated: ${summaryBlock.length} chars (position=${s.injectionPosition}, depth=${depth}, role=${s.injectionRole}, scan=${scan})`);
+            : `Injection updated: ${blockToInject.length} chars (position=${s.injectionPosition}, depth=${depth}, role=${s.injectionRole}, scan=${scan})`);
     } catch (e) {
         log('updateInjection error:', e);
     }
@@ -3678,11 +3692,10 @@ function updateUI() {
         $('#sc_request_timeout').val(s.requestTimeoutSeconds ?? defaultSettings.requestTimeoutSeconds);
         $('#sc_request_timeout_val').text(formatDelay(s.requestTimeoutSeconds ?? defaultSettings.requestTimeoutSeconds));
 
-        let ghostedCount = 0;
-        try {
-            const { chat } = SillyTavern.getContext();
-            ghostedCount = chat.filter(m => m.extra?.sc_ghosted).length;
-        } catch (e) { /* no chat loaded */ }
+        // ghostedIndices is maintained alongside every ghost/unghost, import,
+        // branch-remap and reset operation. Use this chat metadata instead of
+        // rescanning thousands of message objects on every UI refresh.
+        const ghostedCount = store.ghostedIndices.length;
 
         let statsHtml = '';
         if (s.disableGhosting) {
