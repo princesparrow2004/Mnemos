@@ -144,8 +144,7 @@
                                 <small>
                                     Uses a saved SillyTavern Connection Profile. Includes endpoint, API key, model, and presets.
                                     Requires ST 1.12.4+. For full API key support, use staging (March 2026+).
-                                    ⚠️ Connection Profiles inject preset formatting into summary requests, which may degrade summary quality.
-                                    ⚠️ Consider using Default or OpenAI Compatible instead.
+                                    Mnemos overrides the profile preset's sampling, token limit, and reasoning settings by default. The profile's prompt formatting and instruct template remain active.
                                 </small>
                             </div>
                             <div class="sc-row">
@@ -285,7 +284,7 @@
                         <div id="sc_response_length_row" class="sc-setting-row">
                             <label for="sc_summarizer_response_length">
                                 <span>Summarizer Response Length</span>
-                                <small>Max response tokens for summarizer calls. 0 = your preset's value (Default) or 4096 (Connection Profile). If you get "max_tokens > 4096 must have stream=true" errors, set to 4096. For reasoning models, ensure this is high enough for thinking + output.</small>
+                                <small>Legacy response-token override for Default, or Connection Profile when Mnemos Generation Parameters is disabled. 0 uses the preset default (Default) or 4096 (Connection Profile).</small>
                             </label>
                             <input id="sc_summarizer_response_length" type="number" class="text_pole" min="0" step="100" value="0" placeholder="0 = use preset default" />
                         </div>
