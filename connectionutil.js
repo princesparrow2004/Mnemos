@@ -241,6 +241,18 @@ async function sendViaDefault(systemPrompt, userPrompt, responseLength) {
     return result;
 }
 
+// Unwrap SillyTavern's Error.cause wrappers while retaining the most specific
+// actionable message. Guard against circular cause references.
+function getUnderlyingError(error) {
+    let current = error;
+    const seen = new Set();
+    while (current?.cause && !seen.has(current.cause)) {
+        seen.add(current);
+        current = current.cause;
+    }
+    return current || error;
+}
+
 // ─── Mode 2: Connection Profile ──────────────────────────────────────
 
 /**
@@ -299,9 +311,10 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
         ];
 
         const { maxTokens, overridePayload } = buildProfileGenerationConfig(settings);
-
-        // Keep only profile transport/routing data (provider, endpoint, credentials,
-        // and model); never include the host preset or instruct prompt stack.
+        // ST 1.20.1 signature: sendRequest(profileId, prompt, maxTokens, custom, overridePayload).
+        // maxTokens is the sole owner of max_tokens; do not duplicate it in overridePayload.
+        // includePreset/includeInstruct are request options (fourth argument), while
+        // provider generation overrides belong in the fifth argument.
         const raw = await service.sendRequest(
             profileId,
             messages,
@@ -349,8 +362,16 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
     } catch (error) {
         if (error instanceof ConnectionError) throw error;
 
-        const classification = classifyConnectionError(error);
+        // SillyTavern 1.20.1 wraps most Connection Profile processing failures as
+        // "API request failed" and stores the actionable client-side exception in
+        // Error.cause. Inspect the cause chain so browser-side failures (including
+        // failures before any provider request is sent) are not mislabeled as network
+        // or profile-configuration failures.
+        const rootError = getUnderlyingError(error);
+        if (rootError?.name === 'AbortError') throw rootError;
+        const classification = classifyConnectionError(rootError);
         const status = classification.status;
+        const detail = redactCredentials(rootError?.message || error?.message || 'Unknown Connection Profile error');
 
         if (classification.kind === 'auth') {
             throw new ConnectionError(
@@ -367,12 +388,12 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
             );
         }
 
-        const retryAfterMs = extractRetryAfterMs(error);
-        const quotaFailure = classification.status === 429 || /RESOURCE_EXHAUSTED/i.test(error?.message || '');
+        const retryAfterMs = extractRetryAfterMs(rootError);
+        const quotaFailure = classification.status === 429 || /RESOURCE_EXHAUSTED/i.test(detail);
         throw new ConnectionError(
             quotaFailure
-                ? 'Connection Profile provider quota/rate limit reached (429). The request was rejected by the provider; wait for its quota window before retrying.'
-                : `Connection Profile request failed${status ? ` (${status})` : ''}. Check the connection profile and server logs.`,
+                ? `Connection Profile provider quota/rate limit reached (429): ${detail}`
+                : `Connection Profile request failed${status ? ` (${status})` : ''}: ${detail}`,
             { retryable: classification.retryable, status: classification.status, retryAfterMs }
         );
     }
