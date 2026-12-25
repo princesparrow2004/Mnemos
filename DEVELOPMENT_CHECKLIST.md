@@ -197,9 +197,17 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed next investigation — Memory drawer freeze
 
-- [ ] Trace all work performed before and during opening the nested Memory drawer, including updateUI(), updateSnippetBrowser(), and recursive snippet lineage rendering.
-- [ ] Avoid building the full snippet browser while its drawer is closed; render or refresh it only when the user opens Memory or explicitly refreshes it.
-- [ ] Make archived snippet source trees lazy so collapsed lineage does not create a large DOM tree up front.
-- [ ] Ensure reopening the drawer after chat changes or snippet edits displays current data without stale references.
-- [ ] Add regression tests proving hidden Memory content is not rendered during routine updateUI() calls and lineage descendants are not eagerly expanded.
+- [x] Trace all work performed before and during opening the nested Memory drawer, including updateUI(), updateSnippetBrowser(), and recursive snippet lineage rendering.
+- [x] Avoid building the full snippet browser while its drawer is closed; render or refresh it only when the user opens Memory or explicitly refreshes it.
+- [x] Make archived snippet source trees lazy so collapsed lineage does not create a large DOM tree up front.
+- [x] Ensure reopening the drawer after chat changes or snippet edits displays current data without stale references; the drawer is marked dirty by routine UI updates and refreshed on opening.
+- [x] Add regression tests proving hidden Memory content is not rendered during routine updateUI() calls and lineage descendants are not eagerly expanded.
 - [ ] Keep all saved snippets, archives, and chat metadata unchanged; this is a UI-only performance fix.
+
+
+### Memory drawer freeze — implementation notes
+
+- `updateUI()` now defers Snippet Browser DOM generation while the nested Memory drawer is closed and marks the browser dirty. Opening Memory renders the current chat's browser once.
+- Archived lineage renders one level only when each individual source-tree disclosure is expanded, avoiding eager recursive DOM creation.
+- No chat metadata, active snippets, archive records, or saved settings are modified by this UI-only change.
+- Automated regression tests cover the deferred rendering contract and lazy lineage expansion. Live Android/SillyTavern validation remains pending.
