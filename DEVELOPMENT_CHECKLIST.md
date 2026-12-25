@@ -330,7 +330,9 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed fix — catch-up dialog clipped on mobile screens (2026-12-25)
 
-- [ ] Make the catch-up choice dialog fit within the visible mobile viewport, including device safe areas and browser dynamic viewport sizing.
-- [ ] Keep all choices reachable by allowing the dialog itself to scroll when its content exceeds the available height; preserve centered desktop presentation.
-- [ ] Add regression tests for viewport bounds, internal scrolling, and safe-area padding; run the full CI suite before merging.
+- [x] Make the catch-up choice dialog fit within the visible mobile viewport, including device safe areas and browser dynamic viewport sizing.
+- [x] Keep all choices reachable by allowing the dialog itself to scroll when its content exceeds the available height; preserve centered desktop presentation.
+- [x] Add regression tests for viewport bounds, internal scrolling, and safe-area padding; full CI passed before merging.
 - [ ] Verify on the user's Android/SillyTavern screen that the first, middle, and final choices are visible/reachable without changing summarization behavior or chat data.
+
+- Merged PR #16 into `main` as `d3e111fb878f1871118a01ed00f323e5a075212d`; GitHub Actions run #51778668358 passed all runtime syntax checks and the complete Node test suite, including the new mobile dialog regression test. Real-device confirmation remains pending.
