@@ -1166,10 +1166,10 @@ function memoryMacroInChat(chat) {
 function isLiveTurn(chat, idx) {
     const m = chat[idx];
     if (!m || m.extra?.sc_ghosted) return false;
-    // This predicate is used while enumerating the whole backlog. Do not call
-    // isPinned() here because macro detection reads m.mes from every future
-    // batch. Explicit pin metadata is safe to inspect without touching text.
-    if (m.extra?.sc_pinned === true && idx <= getChatStore().summarizedUpTo) return false;
+    const summarizedUpTo = getChatStore().summarizedUpTo;
+    // Preserve macro-pinned behavior for already-covered messages, but never
+    // inspect message text at or beyond the pointer (those are future batches).
+    if (idx <= summarizedUpTo && (m.extra?.sc_pinned === true || hasMemoryMacro(m))) return false;
     return true;
 }
 
