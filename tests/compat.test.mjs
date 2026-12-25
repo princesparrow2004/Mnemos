@@ -104,3 +104,29 @@ test('routine UI refresh does not build the full-history Next Turn preview', asy
     const events = source.slice(source.indexOf('function bindUIEvents()'), source.indexOf('// ─── Initialization'));
     assert.match(events, /#sc_refresh_passage_preview[^\n]*updatePassagePreview\(\)/);
 });
+
+
+test('catch-up splits an oversized sparse-turn source range sequentially at message boundaries', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const workerStart = source.indexOf('async function summarizeOneBatchFromTurns(');
+    const workerEnd = source.indexOf('// ─── Core: Catchup Processing', workerStart);
+    const worker = source.slice(workerStart, workerEnd);
+    assert.match(worker, /rangeEndOverride = null/);
+    assert.match(worker, /naturalEndIdx = batch\[batch\.length - 1\]\.index/);
+    assert.match(worker, /const passageStart = store\.summarizedUpTo < 0 \? 0 : store\.summarizedUpTo \+ 1/);
+    assert.match(worker, /if \(endIdx > passageStart\)[\s\S]*?Math\.floor\(\(passageStart \+ endIdx\) \/ 2\)[\s\S]*?summarizeOneBatchFromTurns\(visibleTurns, 1, onBatchSizeReduced, splitEndIdx\)/);
+    assert.match(worker, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
+    assert.ok(worker.indexOf('const summary = await callSummarizer(storyTxt, contextStr)') < worker.indexOf('store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx)'));
+    assert.match(worker, /if \(estimatedInputTokens > TUNING\.maxBatchInputTokens\)/);
+});
+
+test('passage diagnostics measure raw and post-regex text without logging message content', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const passageStart = source.indexOf('function buildPassageFromRange(');
+    const passageEnd = source.indexOf('\nfunction ', passageStart + 20);
+    const passage = source.slice(passageStart, passageEnd);
+    assert.match(passage, /stats\.rawChars \+= rawText\.length/);
+    assert.match(passage, /stats\.transformedChars \+= text\.length/);
+    assert.match(source, /rawChars: passageStats\.rawChars, transformedChars: passageStats\.transformedChars/);
+    assert.doesNotMatch(source, /trace\([^\n]*storyTxt/);
+});
