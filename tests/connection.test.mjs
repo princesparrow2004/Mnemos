@@ -508,13 +508,13 @@ test('catch-up turn discovery is metadata-only and does not read future message 
     assert.ok(start >= 0 && end > start);
     const discovery = source.slice(start, end);
     assert.match(discovery, /turns\.push\(\{ index: i \}\)/);
-    assert.doesNotMatch(discovery, /\.mes\b|\.name\b/);
+    assert.doesNotMatch(discovery.replace(/\/\/.*$/gm, ''), /\.mes\b|\.name\b/);
 
     const liveStart = source.indexOf('function isLiveTurn(chat, idx)');
     const liveEnd = source.indexOf('function getAssistantTurns(chat)', liveStart);
     assert.ok(liveStart >= 0 && liveEnd > liveStart);
     const liveFilter = source.slice(liveStart, liveEnd);
-    assert.doesNotMatch(liveFilter, /\.mes\b|isPinned\(|hasMemoryMacro\(/);
+    assert.doesNotMatch(liveFilter.replace(/\/\/.*$/gm, ''), /\.mes\b|isPinned\(|hasMemoryMacro\(/);
 
     const visibleStart = end;
     const visibleEnd = source.indexOf('\n}', visibleStart) + 2;
