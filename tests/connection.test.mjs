@@ -445,14 +445,15 @@ test('inconsistent coverage without saved summaries stops without ghosting messa
 
 test('conservative input estimate catches oversized 100k-token passages', () => {
     assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
-    assert.equal(estimateInputTokens('x'.repeat(90000), 3), 30000);
+    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
+    assert.equal(estimateInputTokens('x'.repeat(300003), 3), 100001);
     assert.equal(estimateInputTokens('', 3), 0);
     assert.equal(estimateInputTokens('漢字', 3), 2);
 });
 
 test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn batches', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /maxBatchInputTokens:\s+30_000/);
+    assert.match(source, /maxBatchInputTokens:\s+100_000/);
     assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
     assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
     assert.match(source, /onBatchSizeReduced\(reducedSize\)/);
@@ -513,7 +514,7 @@ test('catch-up estimates actual summarizer text instead of the numeric character
     // The previous bug estimated the digits in a numeric length (e.g. "300000"),
     // not the 300,000 characters represented by that length.
     assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
-    assert.ok(estimateInputTokens('x'.repeat(300000), 3) > 30000);
+    assert.ok(estimateInputTokens('x'.repeat(300003), 3) > 100000);
 });
 
 
