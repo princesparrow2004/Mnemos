@@ -95,7 +95,9 @@ test('connection runtime uses hardened URL builder and does not surface provider
 });
 
 import {
+    applyProfileQuickMode,
     assembleSummaryBlock,
+    buildProfileGenerationConfig,
     canRunAutomaticSummarization,
     createAsyncWorkGuard,
     estimateContextOverflow,
@@ -217,4 +219,98 @@ test('runtime uses the missing/stale prompt-measure fallback and schedules a che
     assert.match(source, /canRunAutomaticSummarization\(\{ enabled: s\.enabled, paused: s\.pauseSummarization, isSummarizing \}\)/);
     assert.match(source, /Summarization resumed\. Checking the current chat for pending turns\.[\s\S]*?scheduleSummarization\(\)/);
     assert.match(source, /eventSource\.on\(event_types\.MESSAGE_RECEIVED, onMessageReceived\)/);
+});
+
+
+test('Connection Profile generation parameters override preset sampling but not profile routing', () => {
+    const result = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileTemperature: 0.2,
+        profileMaxTokens: 600,
+        profileTopP: 1,
+        profileFrequencyPenalty: 0,
+        profilePresencePenalty: 0,
+        profileReasoningMode: 'auto',
+    });
+    assert.equal(result.maxTokens, 600);
+    assert.deepEqual(result.overridePayload, {
+        temperature: 0.2,
+        top_p: 1,
+        frequency_penalty: 0,
+        presence_penalty: 0,
+        max_tokens: 600,
+    });
+    for (const field of ['model', 'chat_completion_source', 'custom_url', 'secret_id', 'api_server', 'api_type']) {
+        assert.equal(Object.hasOwn(result.overridePayload, field), false, field + ' must remain profile-owned');
+    }
+});
+
+test('Connection Profile generation toggle enables dedicated settings and restores legacy behavior when disabled', () => {
+    const enabled = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileMaxTokens: 600,
+        profileTemperature: 0.2,
+    });
+    assert.equal(enabled.maxTokens, 600);
+    assert.equal(enabled.overridePayload.temperature, 0.2);
+
+    const disabled = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: false,
+        summarizerResponseLength: 1200,
+        profileMaxTokens: 600,
+        profileTemperature: 0.2,
+    });
+    assert.equal(disabled.maxTokens, 1200);
+    assert.deepEqual(disabled.overridePayload, {});
+
+    assert.equal(buildProfileGenerationConfig({ profileGenerationParamsEnabled: false }).maxTokens, 4096);
+});
+
+test('Gemini No-Think quick apply sets thinkingBudget to zero', () => {
+    const next = applyProfileQuickMode({ profileReasoningMode: 'high' }, 'gemini-no-think');
+    assert.equal(next.profileReasoningMode, 'gemini-no-think');
+    const { overridePayload } = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileReasoningMode: next.profileReasoningMode,
+    });
+    assert.equal(overridePayload.thinkingBudget, 0);
+    assert.equal(Object.hasOwn(overridePayload, 'reasoning_effort'), false);
+});
+
+test('Reasoning None quick apply sends reasoning_effort none', () => {
+    const next = applyProfileQuickMode({ profileReasoningMode: 'high' }, 'reasoning-none');
+    assert.equal(next.profileReasoningMode, 'none');
+    const { overridePayload } = buildProfileGenerationConfig({
+        profileGenerationParamsEnabled: true,
+        profileReasoningMode: next.profileReasoningMode,
+    });
+    assert.equal(overridePayload.reasoning_effort, 'none');
+    assert.equal(Object.hasOwn(overridePayload, 'thinkingBudget'), false);
+});
+
+test('Connection Profile request passes Mnemos overridePayload after retaining profile preset options', async () => {
+    const [connection, runtime, settings] = await Promise.all([
+        readFile(new URL('../connectionutil.js', import.meta.url), 'utf8'),
+        readFile(new URL('../index.js', import.meta.url), 'utf8'),
+        readFile(new URL('../settings.html', import.meta.url), 'utf8'),
+    ]);
+    assert.match(connection, /buildProfileGenerationConfig\(settings\)/);
+    assert.match(connection, /includePreset: true, includeInstruct: true/);
+    assert.match(connection, /service\.sendRequest\([\s\S]*?overridePayload/);
+    assert.match(runtime, /profileGenerationParamsEnabled: true/);
+    assert.match(runtime, /applyProfileQuickMode\(s\(\), mode\)/);
+    assert.match(runtime, /updateProfileGenerationUI\(\)/);
+    for (const id of [
+        'mnemos_profile_generation_enabled',
+        'mnemos_profile_temperature',
+        'mnemos_profile_max_tokens',
+        'mnemos_profile_top_p',
+        'mnemos_profile_frequency_penalty',
+        'mnemos_profile_presence_penalty',
+        'mnemos_profile_reasoning_mode',
+        'mnemos_profile_gemini_no_think',
+        'mnemos_profile_reasoning_none',
+    ]) {
+        assert.ok(settings.includes('id="' + id + '"'), 'missing settings control: ' + id);
+    }
 });
