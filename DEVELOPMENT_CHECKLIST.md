@@ -266,3 +266,13 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Add regression tests for nested cause chains, quota classification, and fractional retry delays.
 - [ ] Verify PR #10 CI passes with both the token-estimation and nested quota-retry regressions, then merge the complete change into \`main\`.
 - [ ] Live-test Gemini 3.5 Flash Lite catch-up and confirm retry timing and safe batch retention on-device.
+
+
+## Work log — sequential catch-up batch isolation
+
+- Verified `buildFullContext(0)` reads only saved snippet text from `store.layers`; it does not traverse the raw chat array.
+- Changed both normal and catch-up summarization to pass summary-only context directly, without appending raw pinned chat messages.
+- Changed assistant-turn discovery to collect indices only. Live-turn filtering never reads text at or beyond the saved `summarizedUpTo` pointer; macro-pinned behavior is retained for already-covered messages.
+- The catch-up worker builds/estimates/sends only the oldest batch's bounded passage. The loop awaits the worker's provider response, summary save, coverage update, ghosting, and persistence before starting the next iteration.
+- Added regression tests for the above contracts. GitHub Actions PR run #172 passed: 52 tests, 0 failures; runtime syntax checks for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs` passed.
+- Live validation on the user's large SillyTavern chat remains pending; no real-device result is claimed.
