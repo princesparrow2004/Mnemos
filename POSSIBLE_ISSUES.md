@@ -25,6 +25,7 @@ Entries are not automatically confirmed bugs. Verify each against the current co
 
 ## Medium priority — runtime and SillyTavern compatibility
 
+
 - [ ] **Extension template path.** Verify `renderExtensionTemplateAsync('third-party/Mnemos', 'settings', {})` matches the actual installed folder name and loads settings successfully.
 - [ ] **Generate-interceptor registration.** Verify the manifest's `mnemosGenerateInterceptor` name is registered and called by SillyTavern on supported versions.
 - [ ] **SillyTavern API version assumptions.** Review the connection utility's minimum-version/error messages against the APIs it actually calls; document the real minimum supported version.
