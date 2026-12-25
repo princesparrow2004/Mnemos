@@ -23,6 +23,11 @@ Entries are not automatically confirmed bugs. Verify each against the current co
 - [ ] **Release asset and version flow.** Determine whether Mnemos releases/tags and manifest version changes are sufficient for SillyTavern's updater. Test the complete update path without involving the upstream repository.
 - [ ] **Attribution and license completeness.** Review the retained AGPL-3.0 license, upstream copyright notices, and any required source/derivative-work notices. Keep the repository description identifying Mnemos as a SummaryCeption fork.
 
+## High priority — provider quota and catch-up reliability
+
+- [ ] **Wrapped Gemini quota errors are misclassified.** Device evidence (2026-12-25, Android/SillyTavern, Mnemos Connection Profile → Google → `gemini-3.5-flash-lite`): Google AI Studio returns HTTP 429 `RESOURCE_EXHAUSTED` with a free-tier input-token-per-minute quota message and a retry delay of about 38 seconds. SillyTavern wraps the provider response in an ordinary error message; Mnemos currently classifies only structured status/code fields, so the error is surfaced as `Connection Profile request failed` with no status and is treated as non-retryable. Reproduce with a wrapped error fixture; parse only explicit status/quota markers, never arbitrary prose, and keep provider response bodies out of logs/UI.
+- [ ] **Catch-up repeats a non-retryable failed batch.** Source evidence: `runCatchup()` increments `consecutiveFailures` and continues until the three-failure threshold even when `lastSummarizerFailure` is a non-retryable ConnectionError. Stop immediately on non-retryable failures; do not advance summary coverage; report that the batch remains pending for a later trigger.
+
 ## Medium priority — runtime and SillyTavern compatibility
 
 
