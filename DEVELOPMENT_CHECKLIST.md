@@ -16,8 +16,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed next change — correct Connection Profile settings descriptions
 
-- [ ] Update every Connection Profile description to state that the profile supplies provider, endpoint, API key, and model only; Mnemos sends only its own summarization instructions and chat history, with SillyTavern preset and instruct injection disabled.
-- [ ] Add a regression test that rejects stale claims about active presets, prompt formatting, or instruct templates and checks the accurate UI contract.
+- [x] Updated every Connection Profile description to state that the profile supplies provider, endpoint, API key, and model only; Mnemos sends only its own summarization instructions and chat history, with SillyTavern preset and instruct injection disabled.
+- [x] Added regression tests that reject stale claims about active presets, prompt formatting, or instruct templates and check the accurate UI contract. GitHub Actions run #84 passed all syntax checks and the complete Node test suite.
 
 ## Agreed next change — strict Connection Profile prompt isolation
 
@@ -152,3 +152,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Changed the Connection Profile request options to `includePreset: false` and `includeInstruct: false`. Mnemos now submits only its own system summarization prompt and the chat-history user prompt; the selected profile remains responsible only for provider/endpoint/credentials/model routing.
 - Added regression assertions for both disabled host-injection flags and the two explicit Mnemos message payloads.
 - GitHub Actions run #76 passed on 2026-12-25: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`, plus the full `node --test tests/*.test.mjs` suite.
+
+
+## Work log — UI/documentation parity correction
+
+- Corrected Connection Profile settings copy that still claimed presets, prompt formatting, and instruct templates were active after the runtime had disabled their injection. The profile is now accurately described as provider/endpoint/API key/model routing only; Mnemos owns all summarization prompt content.
+- Updated legacy response-token helper wording to distinguish the Default source's SillyTavern preset default from Connection Profile's 4096 fallback.
+- Added regression assertions for the accurate UI contract and against the stale claims.
+- GitHub Actions run #84 passed on 2026-12-25: all runtime syntax checks and the complete Node test suite.
+- Added a permanent working rule: every behavior change must include a same-change audit of related labels, helper text, tooltips, dialogs, notifications, and documentation, with regression coverage for important contractual wording.
