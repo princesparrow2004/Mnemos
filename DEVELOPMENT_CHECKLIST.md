@@ -111,4 +111,4 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Added tokenizer and model identity to generic text-token cache keys so counts cannot be reused across tokenizer/model changes.
 - Centralized the startup version string in version.mjs and added a CI assertion that it matches manifest.json.
 - Added tests/connection.test.mjs and CI syntax checks for index.js, connectionutil.js, and runtime-helpers.mjs.
-- GitHub Actions run #27 passed on 2026-12-25 (runtime syntax checks and Node tests). Live SillyTavern integration tests remain deliberately deferred; no live runtime claims are made.
+- GitHub Actions run #28 passed on 2026-12-25 (runtime syntax checks and Node tests). Live SillyTavern integration tests remain deliberately deferred; no live runtime claims are made.
