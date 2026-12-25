@@ -241,7 +241,6 @@ test('Connection Profile generation parameters override preset sampling but not 
         top_p: 1,
         frequency_penalty: 0,
         presence_penalty: 0,
-        max_tokens: 600,
         reasoning_effort: '',
     });
     for (const field of ['model', 'chat_completion_source', 'custom_url', 'secret_id', 'api_server', 'api_type']) {
@@ -440,4 +439,26 @@ test('snippet lineage descendants are rendered only after an individual source t
     assert.doesNotMatch(initialRenderer, /renderSourceTree\(store, child/);
     assert.match(source, /\.sc-tree > summary/);
     assert.match(source, /renderSourceTreeContents\(store, source, depth\)/);
+});
+
+
+test('Connection Profile uses the SillyTavern 1.20.1 sendRequest argument contract and exposes wrapped client errors', async () => {
+    const [connection, helpers] = await Promise.all([
+        readFile(new URL('../connectionutil.js', import.meta.url), 'utf8'),
+        readFile(new URL('../runtime-helpers.mjs', import.meta.url), 'utf8'),
+    ]);
+    assert.match(connection, /service\.sendRequest\([\s\S]*?profileId,[\s\S]*?messages,[\s\S]*?maxTokens,[\s\S]*?includePreset: false, includeInstruct: false[\s\S]*?overridePayload/);
+    assert.match(connection, /function getUnderlyingError\(error\)/);
+    assert.match(connection, /const rootError = getUnderlyingError\(error\)/);
+    assert.match(connection, /redactCredentials\(rootError\?\.message/);
+    assert.match(connection, /Connection Profile request failed[^\n]*\$\{detail\}/);
+    assert.doesNotMatch(helpers, /presence_penalty: numberOr\(settings\.profilePresencePenalty, 0\.0\),\s*max_tokens:/);
+    assert.match(connection, /maxTokens is the sole owner of max_tokens/);
+});
+
+test('SillyTavern wrapped Connection Profile errors retain their actionable cause text', async () => {
+    const source = await readFile(new URL('../connectionutil.js', import.meta.url), 'utf8');
+    assert.match(source, /SillyTavern 1\.20\.1 wraps most Connection Profile processing failures/);
+    assert.match(source, /current = current\.cause/);
+    assert.match(source, /const detail = redactCredentials\(rootError\?\.message/);
 });
