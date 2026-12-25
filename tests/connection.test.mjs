@@ -298,7 +298,7 @@ test('Connection Profile request excludes all SillyTavern preset and instruct pr
     assert.match(connection, /buildProfileGenerationConfig\(settings\)/);
     assert.match(connection, /includePreset: false, includeInstruct: false/);
     assert.doesNotMatch(connection, /includePreset: true|includeInstruct: true/);
-    assert.match(connection, /const messages = \[\s*\{ role: 'system', content: systemPrompt \ },?\s*\{ role: 'user', content: userPrompt \ },?\s*\];/);
+    assert.match(connection, /const messages = \\[\\s*\\{ role: 'system', content: systemPrompt \\},\\s*\\{ role: 'user', content: userPrompt \\},?\\s*\\];/);
     assert.match(connection, /service\.sendRequest\([\s\S]*?overridePayload/);
     assert.match(runtime, /profileGenerationParamsEnabled: true/);
     assert.match(runtime, /applyProfileQuickMode\(s\(\), mode\)/);
