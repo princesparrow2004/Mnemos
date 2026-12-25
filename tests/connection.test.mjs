@@ -507,15 +507,11 @@ test('SillyTavern wrapped Connection Profile errors retain their actionable caus
 });
 
 
-test('catch-up estimates actual summarizer text instead of the numeric character count', async () => {
+test('catch-up does not preflight requests with a Mnemos-wide token estimate', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /const summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?storyTxt,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
-    assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
-    assert.doesNotMatch(source, /estimateInputTokens\(promptChars, 3\)/);
-    // The previous bug estimated the digits in a numeric length (e.g. "300000"),
-    // not the 300,000 characters represented by that length.
-    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
-    assert.ok(estimateInputTokens('x'.repeat(300003), 3) > 100000);
+    assert.doesNotMatch(source, /estimateInputTokens\(/);
+    assert.doesNotMatch(source, /maxBatchInputTokens|BATCH_INPUT_TOO_LARGE/);
+    assert.match(source, /isContextWindowError\(lastSummarizerFailure\)/);
 });
 
 
