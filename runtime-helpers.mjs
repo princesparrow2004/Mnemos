@@ -145,3 +145,33 @@ export function estimateContextOverflow({ chatTokens, budget, nextUserTokens = 5
 export function canRunAutomaticSummarization({ enabled, paused, isSummarizing }) {
     return !!enabled && !paused && !isSummarizing;
 }
+
+
+/** Build Mnemos-owned generation values for a Connection Profile request. */
+export function buildProfileGenerationConfig(settings = {}) {
+    if (!settings.profileGenerationParamsEnabled) {
+        const requested = Number.parseInt(settings.summarizerResponseLength, 10);
+        return { maxTokens: Number.isFinite(requested) && requested > 0 ? requested : 4096, overridePayload: {} };
+    }
+    const numberOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback;
+    const parsedMax = Number.parseInt(settings.profileMaxTokens, 10);
+    const maxTokens = Number.isFinite(parsedMax) && parsedMax > 0 ? parsedMax : 600;
+    const overridePayload = {
+        temperature: numberOr(settings.profileTemperature, 0.2),
+        top_p: numberOr(settings.profileTopP, 1.0),
+        frequency_penalty: numberOr(settings.profileFrequencyPenalty, 0.0),
+        presence_penalty: numberOr(settings.profilePresencePenalty, 0.0),
+        max_tokens: maxTokens,
+    };
+    const mode = String(settings.profileReasoningMode || 'auto').toLowerCase();
+    if (mode === 'gemini-no-think') overridePayload.thinkingBudget = 0;
+    else if (['none', 'low', 'medium', 'high'].includes(mode)) overridePayload.reasoning_effort = mode;
+    return { maxTokens, overridePayload };
+}
+
+/** Apply a profile quick mode without mutating existing settings. */
+export function applyProfileQuickMode(settings = {}, mode) {
+    if (mode === 'gemini-no-think') return { ...settings, profileReasoningMode: 'gemini-no-think' };
+    if (mode === 'reasoning-none') return { ...settings, profileReasoningMode: 'none' };
+    return { ...settings };
+}
