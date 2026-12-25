@@ -113,5 +113,12 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [x] Implemented an empty-store fast path in `updateInjection()`: when there are no snippets, it skips `memoryPlacedInMessage()` and the full-chat macro scan, while clearing any previously injected block. The generation interceptor's populated-memory path remains intact.
 - [x] Replaced routine full-chat ghost counting in `updateUI()` with the maintained `ghostedIndices` metadata count. Existing ghost/unghost/import/branch-remap/reset paths continue maintaining it.
 - [x] Added source-contract regression tests that check the fast paths and verify populated-memory macro placement still calls the existing extraction/injection functions.
-- [ ] Remaining suspects: delayed `onChatChanged()` reconciliation, `refreshPinButtons()`, and `updatePassagePreview()` → `planNextBatch()` still perform history/DOM work and need profiling. The fast paths are not yet proven to eliminate the reported lag.
+- [x] Removed `updatePassagePreview()` from routine `updateUI()` calls. It previously ran `planNextBatch()` and traversed/transformed the full chat history during ordinary UI refreshes. The existing Refresh button still runs it on demand.
+- [ ] Remaining suspects: delayed `onChatChanged()` reconciliation and `refreshPinButtons()` still need profiling. This new optimization is not yet proven to eliminate the user's reported dropdown lag.
 - [ ] Full CI and real Android/SillyTavern validation required; no live-device result is claimed. No chat messages or saved memories were modified.
+
+### Follow-up finding — automatic Next Turn preview work
+
+- `updateUI()` called `updatePassagePreview()` unconditionally. The preview invokes `planNextBatch()`, which enumerates the entire chat and builds the next summary passage. This was unnecessary work during ordinary UI refreshes.
+- The call is now removed from `updateUI()`; the user can still compute the preview with its explicit Refresh button.
+- Delayed chat-change reconciliation and pin-button refresh remain under investigation; do not mark the dropdown issue fixed until validated on the affected device/chat.
