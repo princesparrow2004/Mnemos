@@ -65,3 +65,58 @@ export function textTokenCacheKey(text, tokenizerIdentity, modelIdentity) {
     for (let i = 0; i < value.length; i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
     return [tokenizerIdentity || 'default-tokenizer', modelIdentity || 'default-model', value.length, (hash >>> 0).toString(36)].join(':');
 }
+
+
+/** Stable, deterministic summary serialization. Appending snippets preserves the existing serialized prefix. */
+export function assembleSummaryBlock(snippets, template) {
+    const values = (Array.isArray(snippets) ? snippets : []).map(sn => String(sn?.text ?? sn ?? ''));
+    if (!values.length) return '';
+    const body = values.map((value, index) => '  ' + (index + 1) + '. ' + value).join('\n');
+    return String(template ?? '{{summary}}').replace('{{summary}}', body);
+}
+
+/** Resolve ST extension-prompt placement without depending on SillyTavern globals. */
+export function resolveInjectionPlacement(settings, positions, roles, defaults, limits) {
+    const positionName = settings?.injectionPosition;
+    const position = positions[positionName] ?? positions[defaults.injectionPosition];
+    const rawDepth = parseInt(settings?.injectionDepth, 10);
+    const depth = positionName === 'chat_top'
+        ? limits.topDepth
+        : Number.isFinite(rawDepth)
+            ? Math.min(Math.max(rawDepth, 0), limits.maxDepth)
+            : defaults.injectionDepth;
+    const role = roles[settings?.injectionRole] ?? roles[defaults.injectionRole];
+    return { position, depth, role, scan: !!settings?.injectionScan };
+}
+
+/** Pure prompt-message macro replacement; first marker receives memory, later markers are removed. */
+export function replaceMemoryMacros(messages, block) {
+    const pattern = /\{\{\s*(?:mnemos|summaryception)\s*\}\}/gi;
+    const out = [];
+    let placed = false;
+    for (const message of (Array.isArray(messages) ? messages : [])) {
+        const source = String(message?.mes ?? '');
+        pattern.lastIndex = 0;
+        if (!pattern.test(source)) { pattern.lastIndex = 0; out.push(message); continue; }
+        pattern.lastIndex = 0;
+        const mes = placed
+            ? source.replace(pattern, '')
+            : source.replace(pattern, () => { placed = true; return String(block ?? '').trim(); });
+        pattern.lastIndex = 0;
+        if (mes.trim()) out.push({ ...message, mes });
+    }
+    return out;
+}
+
+/** Chat- and enable-state-scoped invalidation for delayed/background callbacks. */
+export function createAsyncWorkGuard({ getChatId, isEnabled }) {
+    let generation = 0;
+    return {
+        invalidate() { generation++; },
+        capture() { return { generation, chatId: getChatId() }; },
+        isCurrent(token) {
+            return !!token && token.generation === generation
+                && token.chatId === getChatId() && !!isEnabled();
+        },
+    };
+}
