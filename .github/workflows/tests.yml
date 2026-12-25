@@ -14,4 +14,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - run: node --check index.js
+      - run: node --check connectionutil.js
+      - run: node --check runtime-helpers.mjs
       - run: node --test tests/*.test.mjs
