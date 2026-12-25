@@ -412,7 +412,7 @@ test('conservative input estimate catches oversized 100k-token passages', () => 
 test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn batches', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
     assert.match(source, /maxBatchInputTokens:\s+30_000/);
-    assert.match(source, /estimateInputTokens\(promptChars, 3\)/);
+    assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
     assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
     assert.match(source, /onBatchSizeReduced\(reducedSize\)/);
     assert.match(source, /totalBatches = Math\.max\(alreadyProcessed \+ 1, alreadyProcessed \+ Math\.ceil\(currentPlan\.overflow \/ reducedBatchSize\)\)/);
@@ -461,4 +461,16 @@ test('SillyTavern wrapped Connection Profile errors retain their actionable caus
     assert.match(source, /SillyTavern 1\.20\.1 wraps most Connection Profile processing failures/);
     assert.match(source, /current = current\.cause/);
     assert.match(source, /const detail = redactCredentials\(rootError\?\.message/);
+});
+
+
+test('catch-up estimates actual summarizer text instead of the numeric character count', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /const summarizerInput = \[[\s\S]*?storyTxt,[\s\S]*?contextStr,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
+    assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
+    assert.doesNotMatch(source, /estimateInputTokens\(promptChars, 3\)/);
+    // The previous bug estimated the digits in a numeric length (e.g. "300000"),
+    // not the 300,000 characters represented by that length.
+    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
+    assert.ok(estimateInputTokens('x'.repeat(300000), 3) > 30000);
 });
