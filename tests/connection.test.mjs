@@ -186,11 +186,11 @@ test('runtime wires prompt helpers and guards delayed callbacks with rejection h
 
 test('Cache Maximizer fallback triggers when prompt measurement is missing or stale', () => {
     const missingMeasurement = estimateContextOverflow({
-        chatTokens: 7600, budget: 10000, nextUserTokens: 100,
+        chatTokens: 8000, budget: 10000, nextUserTokens: 100,
     });
     assert.equal(missingMeasurement.estimated, true);
     assert.equal(missingMeasurement.willOverflow, true);
-    assert.equal(missingMeasurement.last, 7600);
+    assert.equal(missingMeasurement.last, 8000);
 
     const belowThreshold = estimateContextOverflow({
         chatTokens: 6000, budget: 10000, nextUserTokens: 100,
