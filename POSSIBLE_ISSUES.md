@@ -33,6 +33,8 @@ Entries are not automatically confirmed bugs. Verify each against the current co
 
 ## Medium priority — summarization correctness and data integrity
 
+- [ ] **Automatic summarization can stall in the default Cache Maximizer mode.** `evaluatePacing()` only triggers `contextFull` / `contextFullTokens` when `predictContext()` returns a measurement; `predictContext()` returns `null` when the prompt measurement is absent, belongs to another chat, or is stale. In that state `fire` remains false indefinitely, even when the chat history is large. Add a safe fallback estimate from current unsummarized chat content and test missing/stale measurement plus pause/resume behavior.
+
 - [ ] **Source coverage and lineage.** Test branch edits, swipes, deletions, reload remapping, and chat changes to ensure snippets never claim coverage for messages they no longer represent.
 - [ ] **Ghosting and repair edge cases.** Test interrupted summarization, partial failures, duplicate events, rapid deletions, and chat switching while background work is pending.
 - [ ] **Catch-up and retry safety.** Verify retries cannot duplicate summaries or advance `summarizedUpTo` after failed/empty model responses.
