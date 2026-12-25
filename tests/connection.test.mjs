@@ -553,7 +553,7 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.match(worker, /await callSummarizer\(storyTxt, contextStr, '', recentRawHistoryStr\)/);
     const snippetPush = worker.indexOf('store.layers[0].push');
     const firstPersistAfterPush = worker.indexOf('await saveChatStore()', snippetPush);
-    assert.ok(worker.indexOf('await callSummarizer(storyTxt, contextStr)') < snippetPush);
+    assert.ok(worker.indexOf("await callSummarizer(storyTxt, contextStr, '', recentRawHistoryStr)") < snippetPush);
     assert.ok(snippetPush >= 0 && firstPersistAfterPush > snippetPush);
     assert.match(worker, /await saveChatStore\(\);[\s\S]*?await ghostMessagesUpTo\(endIdx, passageStart\)[\s\S]*?await saveChatStore\(\);[\s\S]*?return true/);
 
