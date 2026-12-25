@@ -132,3 +132,10 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 ## High priority — catch-up token ceiling was bypassed by passing a number to the text estimator
 
 - [ ] **Oversized batch can reach Gemini despite the 30,000-token guard.** Confirmed source defect on main: `estimateInputTokens(text, 3)` expects actual text, but `summarizeOneBatchFromTurns()` passed numeric `promptChars`. The helper converted that number to its decimal digits and estimated the digits rather than the passage/context/prompts (e.g. 300,000 characters became the string "300000"). Thus a huge backlog passage could pass the safety check and be sent as one request. Fix now passes the actual concatenated summarizer input. Regression test covers the failure mode. Remaining: live device verification and separate aggregate TPM pacing review.
+
+
+## High priority — nested Google quota errors must remain retryable
+
+- [x] Confirmed Connection Profile provider failures can be wrapped in \`Error.cause\`; classifying only the outer error message incorrectly marked nested Google \`429\` / \`Quota exceeded\` / \`RESOURCE_EXHAUSTED\` as non-retryable.
+- [x] Updated classification and Retry-After extraction to inspect a bounded, cycle-safe cause chain; Google \`Please retry in N.Ns\` is parsed as milliseconds and passed to the existing retry scheduler.
+- [ ] Validate actual SillyTavern 1.20.1 + Gemini 3.5 Flash Lite retry behavior on-device.
