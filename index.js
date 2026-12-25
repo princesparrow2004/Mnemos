@@ -1237,6 +1237,7 @@ function getVisibleAssistantTurns(chat) {
  * when that option is on.
  */
 function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'summary') {
+    if (stats) { stats.rawChars = 0; stats.transformedChars = 0; }
     const lines = [];
     const s = getSettings();
     const skipPinned = !!s.skipPinnedInSummaries;
@@ -1262,7 +1263,9 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'sum
             ? (m.is_user ? (m.name || getPlayerName()) : (m.name || LABEL_ASSISTANT))
             : (m.is_user ? LABEL_PLAYER : LABEL_ASSISTANT);
 
-        let text = stripMemoryMacro(m.mes);
+        const rawText = stripMemoryMacro(m.mes);
+        if (stats) stats.rawChars += rawText.length;
+        let text = rawText;
         if (useRegex) {
             // Same call SillyTavern makes when it builds the main prompt (#27):
             // only "Alter Outgoing Prompt" scripts run, with min/max depth honoured.
@@ -1277,7 +1280,8 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'sum
         }
         if (stats) {
             stats.messages++;
-            if (text !== stripMemoryMacro(m.mes)) stats.changed++;
+            stats.transformedChars += text.length;
+            if (text !== rawText) stats.changed++;
         }
         if (!text || !text.trim()) continue;
 
@@ -2813,7 +2817,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
 
 // ─── Core: Inner Batch for Catchup ───────────────────────────────────
 
-async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onBatchSizeReduced = null) {
+async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onBatchSizeReduced = null, rangeEndOverride = null) {
     trace('>>> ENTERING summarizeOneBatchFromTurns');
     trace('  visibleTurns:', visibleTurns?.length ?? 'UNDEFINED');
 
@@ -2854,7 +2858,10 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
     }
 
     const startIdx = batch[0].index;
-    const endIdx = batch[batch.length - 1].index;
+    const naturalEndIdx = batch[batch.length - 1].index;
+    const endIdx = Number.isInteger(rangeEndOverride)
+        ? Math.min(naturalEndIdx, Math.max(store.summarizedUpTo + 1, rangeEndOverride))
+        : naturalEndIdx;
 
     trace('  startIdx:', startIdx, 'endIdx:', endIdx);
     trace('  store.summarizedUpTo:', store.summarizedUpTo);
@@ -2877,8 +2884,14 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
     trace('  About to call buildPassageFromRange...');
 
     try {
-        const storyTxt = buildPassageFromRange(chat, passageStart, endIdx);
-        trace('  buildPassageFromRange returned, length:', storyTxt?.length ?? 'UNDEFINED');
+        const passageStats = { messages: 0, changed: 0 };
+        const storyTxt = buildPassageFromRange(chat, passageStart, endIdx, passageStats);
+        trace('  passage diagnostics:', {
+            startIdx: passageStart, endIdx, sourceMessages: passageStats.messages,
+            rawChars: passageStats.rawChars, transformedChars: passageStats.transformedChars,
+            regexChangedMessages: passageStats.changed, regexEnabled: s.applyRegexToPassage !== false && !!regexEngine,
+            passageChars: storyTxt?.length ?? 0,
+        });
 
         if (!storyTxt.trim()) {
             trace('  <<< EXITING - storyTxt is empty after trim');
@@ -2900,6 +2913,17 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
                 trace(`  Batch exceeds input ceiling; reducing from ${batch.length} to ${reducedSize} assistant turns.`);
                 if (typeof onBatchSizeReduced === 'function') onBatchSizeReduced(reducedSize);
                 return await summarizeOneBatchFromTurns(visibleTurns, reducedSize, onBatchSizeReduced);
+            }
+            // A sparse assistant-turn list can still span a huge raw-message range.
+            // Split that range at a message boundary and summarize the prefix first.
+            // The saved pointer advances only after a successful non-empty summary;
+            // the catch-up loop then replans the remaining suffix from that pointer.
+            if (endIdx > passageStart) {
+                const splitEndIdx = Math.floor((passageStart + endIdx) / 2);
+                if (splitEndIdx >= passageStart && splitEndIdx < endIdx) {
+                    trace(`  Oversized one-turn range ${passageStart}-${endIdx}; processing first source segment ${passageStart}-${splitEndIdx}.`);
+                    return await summarizeOneBatchFromTurns(visibleTurns, 1, onBatchSizeReduced, splitEndIdx);
+                }
             }
             toastr.error(
                 `This one-turn passage plus its context is too large for Mnemos' safety limit (~${estimatedInputTokens.toLocaleString()} estimated input tokens; limit ${TUNING.maxBatchInputTokens.toLocaleString()}). It was not sent. Reduce the passage or summarize it manually.`,
