@@ -31,9 +31,6 @@ const LLM_DEFAULTS = Object.freeze({
     openaiTemperature:    0.8,    // Slightly creative for narrative flow
     testMaxTokens:        100,    // Small ceiling for the "Test Connection" probe
     testPreviewLength:    100,    // Characters of response shown in test result toast
-    profileMaxTokens:     4096,   // Connection Profile response limit when Summarizer Response Length is 0.
-                                  // Requests are not streamed, and some providers reject non-streamed
-                                  // requests with max_tokens > 4096 (see issue #6).
 });
 
 // ─── Custom Error Class ──────────────────────────────────────────────
@@ -289,8 +286,8 @@ async function sendViaProfile(settings, systemPrompt, userPrompt, signal = null)
         // The third argument is the response token limit and is sent as max_tokens.
         // Passing an options object there sent `max_tokens: {...}`, which strict
         // backends (LM Studio, koboldcpp) reject (issues #31, #49).
-        // `custom` is left at ST's defaults: the profile's preset supplies sampling
-        // settings, and text-completion profiles need their instruct template.
+        // Keep the profile preset and instruct template for formatting/stops; the final
+        // overridePayload replaces its generation controls with Mnemos-owned values.
         const messages = [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userPrompt },
