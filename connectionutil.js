@@ -673,7 +673,7 @@ export function populateProfileDropdown(selectElement, currentValue) {
         console.warn(`${MODULE_NAME} handleDropdown not available.`);
         return false;
     } catch (error) {
-        console.error(`${MODULE_NAME} Error populating profile dropdown:`, error);
+        console.error(`${MODULE_NAME} Error populating profile dropdown:`, redactCredentials(error?.message || error));
         return false;
     }
 }
