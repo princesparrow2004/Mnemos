@@ -106,6 +106,8 @@ import {
     estimateContextOverflow,
     replaceMemoryMacros,
     resolveInjectionPlacement,
+    selectRecentBatchRanges,
+    snippetOverlapsRanges,
 } from '../runtime-helpers.mjs';
 
 test('summary assembly is deterministic and appending preserves the prior serialized prefix', () => {
@@ -466,7 +468,7 @@ test('SillyTavern wrapped Connection Profile errors retain their actionable caus
 
 test('catch-up estimates actual summarizer text instead of the numeric character count', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /const summarizerInput = \[[\s\S]*?storyTxt,[\s\S]*?contextStr,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
+    assert.match(source, /let summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?recentRawHistoryStr,[\s\S]*?storyTxt,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
     assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
     assert.doesNotMatch(source, /estimateInputTokens\(promptChars, 3\)/);
     // The previous bug estimated the digits in a numeric length (e.g. "300000"),
@@ -534,7 +536,8 @@ test('summarizer context contains saved summaries only, not raw chat or pinned m
     assert.match(builder, /store\.layers/);
     assert.match(builder, /parts\.push\(sn\.text\)/);
     assert.doesNotMatch(builder, /SillyTavern\.getContext|chat\[|buildPassageFromRange/);
-    assert.equal((source.match(/const contextStr = buildFullContext\(0\); \/\/ Saved summary snippets only; never raw chat history\./g) || []).length, 2);
+    assert.match(source, /function buildFullContext\(downToLayer = 0, excludedRanges = \[\]\)/);
+    assert.match(source, /snippetOverlapsRanges\(sn, excludedRanges\)/);
     assert.doesNotMatch(source, /const contextStr = withPinnedContext\(buildFullContext\(0\)/);
 });
 
@@ -545,9 +548,9 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.ok(workerStart >= 0 && workerEnd > workerStart);
     const worker = source.slice(workerStart, workerEnd);
     assert.match(worker, /buildPassageFromRange\(chat, passageStart, endIdx\)/);
-    assert.match(worker, /const summarizerInput = \[[\s\S]*?storyTxt,[\s\S]*?contextStr,[\s\S]*?\]\.join\(/);
+    assert.match(worker, /let summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?recentRawHistoryStr,[\s\S]*?storyTxt,[\s\S]*?\]\.join\(/);
     assert.ok(worker.includes(".join('\\n')"));
-    assert.match(worker, /await callSummarizer\(storyTxt, contextStr\)/);
+    assert.match(worker, /await callSummarizer\(storyTxt, contextStr, '', recentRawHistoryStr\)/);
     const snippetPush = worker.indexOf('store.layers[0].push');
     const firstPersistAfterPush = worker.indexOf('await saveChatStore()', snippetPush);
     assert.ok(worker.indexOf('await callSummarizer(storyTxt, contextStr)') < snippetPush);
@@ -561,4 +564,48 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.match(loop, /const allAssistantTurns = getAssistantTurns\(chat\)/);
     assert.match(loop, /await summarizeOneBatchFromTurns\(currentVisible/);
     assert.ok(loop.indexOf('await summarizeOneBatchFromTurns(currentVisible') > loop.indexOf('const allAssistantTurns = getAssistantTurns(chat)'));
+});
+
+
+test('recent raw history selects only the newest committed batches strictly before the active passage', () => {
+    const completed = [[0, 8], [9, 17], [18, 26], [27, 35]];
+    assert.deepEqual(selectRecentBatchRanges(completed, 36, 1), [[27, 35]]);
+    assert.deepEqual(selectRecentBatchRanges(completed, 36, 2), [[18, 26], [27, 35]]);
+    assert.deepEqual(selectRecentBatchRanges(completed, 36, 0), []);
+    assert.deepEqual(selectRecentBatchRanges(completed, 27, 5), [[0, 8], [9, 17], [18, 26]]);
+    assert.deepEqual(selectRecentBatchRanges([...completed, [36, 44]], 36, 5), completed.slice(0, 3));
+});
+
+test('long-term summaries overlapping the recent raw window are excluded', () => {
+    const recent = [[20, 29]];
+    assert.equal(snippetOverlapsRanges({ span: [0, 19] }, recent), false);
+    assert.equal(snippetOverlapsRanges({ turnRange: [20, 29] }, recent), true);
+    assert.equal(snippetOverlapsRanges({ span: [0, 35] }, recent), true);
+    assert.equal(snippetOverlapsRanges({ span: [30, 40] }, recent), false);
+    assert.equal(snippetOverlapsRanges({ text: 'legacy summary without range' }, recent), false);
+});
+
+test('Recent Raw History Window defaults to one and is configurable from zero to five in Summarization Pacing', async () => {
+    const [runtime, settings] = await Promise.all([
+        readFile(new URL('../index.js', import.meta.url), 'utf8'),
+        readFile(new URL('../settings.html', import.meta.url), 'utf8'),
+    ]);
+    assert.match(runtime, /recentRawHistoryWindow: 1/);
+    assert.match(runtime, /recentRawHistoryWindow \?\? 1/);
+    assert.match(runtime, /recordCompletedBatchRange\(store, passageStart, endIdx\)/);
+    assert.match(runtime, /selectRecentBatchRanges\(store\.recentBatchRanges, currentStartIdx, requestedWindow\)/);
+    assert.match(runtime, /snippetOverlapsRanges\(sn, excludedRanges\)/);
+    assert.match(settings, /Recent Raw History Window/);
+    assert.match(settings, /id="sc_recent_raw_history_window" min="0" max="5"/);
+    assert.match(settings, /Default 1 includes only the immediately preceding batch; 0 disables it/);
+    assert.match(runtime, /while \(estimatedInputTokens > TUNING\.maxBatchInputTokens && historyWindow > 0\)/);
+});
+
+test('three-section summarizer prompt separates older summaries, completed raw history, and current passage', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /<long_term_summary_context>[\s\S]*?\{\{context_str\}\}[\s\S]*?<\/long_term_summary_context>/);
+    assert.match(source, /<recent_raw_history>[\s\S]*?\{\{recent_raw_history\}\}[\s\S]*?<\/recent_raw_history>/);
+    assert.match(source, /<current_passage>[\s\S]*?\{\{story_txt\}\}[\s\S]*?<\/current_passage>/);
+    assert.match(source, /use it for nuance, continuity, voice, and relationships, but do not summarize those events again/);
+    assert.match(source, /recordCompletedBatchRange\(store, passageStart, endIdx\)[\s\S]*?await saveChatStore\(\)/);
 });
