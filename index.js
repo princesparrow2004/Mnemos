@@ -322,20 +322,7 @@ function isRetryableError(error) {
         return error.retryable;
     }
 
-    if (error?.name === 'TypeError' && error?.message?.includes('fetch')) return true;
-    const status = error?.status || error?.response?.status || error?.statusCode;
-    if (status && RETRY_CONFIG.retryableStatuses.includes(status)) return true;
-    const msg = (error?.message || error?.toString() || '').toLowerCase();
-    if (msg.includes('rate limit')) return true;
-    if (msg.includes('too many requests')) return true;
-    if (msg.includes('server error')) return true;
-    if (msg.includes('timeout')) return true;
-    if (msg.includes('econnreset')) return true;
-    if (msg.includes('econnrefused')) return true;
-    if (msg.includes('network')) return true;
-    if (msg.includes('overloaded')) return true;
-    if (msg.includes('capacity')) return true;
-    return false;
+    return classifyConnectionError(error).retryable;
 }
 
 /**
