@@ -22,7 +22,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Kept conservative source-range repair/remapping and completed-range persistence safeguards; no chat metadata or saved memories are reset or migrated.
 - [x] Updated regression tests to enforce summary-only context, the two-section prompt, sequential persistence, token budgeting, and conservative range handling.
 - [x] GitHub Actions PR run #246 passed: all three runtime syntax checks and 54/54 Node tests; PR #13 merged into dev (merge commit `5b9757338137e9e646c201be201f04455e7e4148`).
-- [ ] Promote the verified dev result to main after the main-targeted PR CI passes.
+- [x] GitHub Actions main-targeted PR run #249 passed: all three runtime syntax checks and 54/54 Node tests; PR #14 merged into main (merge commit `3f26556e6d9f9d10a1bfbb952430ab1979b93d9b`).
 - [ ] Validate on the user's large SillyTavern chat with Gemini 3.5 Flash Lite; automated tests do not replace live provider/device validation.
 
 ## Agreed next change — correct Connection Profile settings descriptions
@@ -315,4 +315,4 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Restored summary-only context followed by the current passage; no preceding raw chat messages are assembled for summarizer requests.
 - Preserved strict sequential catch-up, metadata-only future-turn discovery, completed-batch persistence ordering, failed-batch isolation, the 30,000-token input ceiling, and conservative source-range remapping safeguards.
 - Replaced raw-history-specific tests with regression checks for the two-section prompt and summary-only context; retained coverage for completed-range persistence/remapping.
-- GitHub Actions PR run #246 passed: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`; `node --test tests/*.test.mjs` passed 54/54 (0 failures). PR #13 merged into `dev` as `5b9757338137e9e646c201be201f04455e7e4148`. Main promotion pending its own CI.
+- GitHub Actions PR run #246 passed: `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`; `node --test tests/*.test.mjs` passed 54/54 (0 failures). PR #13 merged into `dev` as `5b9757338137e9e646c201be201f04455e7e4148`. Main-targeted PR #14 CI run #249 passed all three runtime syntax checks and 54/54 Node tests; PR #14 merged into `main` as `3f26556e6d9f9d10a1bfbb952430ab1979b93d9b`. `dev` was fast-forwarded to the same merge commit.
