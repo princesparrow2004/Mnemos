@@ -1,5 +1,5 @@
 /**
- * Summaryception v6.7.0 — Layered Recursive Summarization for SillyTavern
+ * Mnemos v6.7.0 — Layered Recursive Summarization for SillyTavern
  *
  * NON-DESTRUCTIVE: Uses SillyTavern's native /hide and /unhide commands
  * to exclude summarized messages from LLM context while keeping them
@@ -21,7 +21,7 @@ import {
     SOURCE,
 } from './connectionutil.js';
 
-const MODULE_NAME = 'summaryception';
+const MODULE_NAME = 'mnemos';
 
 // SillyTavern's Regex extension engine. Not exposed through getContext(), so
 // it is imported as a module (same instance ST uses). Missing → passages are sent raw.
@@ -33,10 +33,10 @@ let regexEngine = null;
             if (typeof mod.getRegexedString === 'function') { regexEngine = mod; return; }
         } catch { /* try next */ }
     }
-    console.warn('[Summaryception] Regex engine not found; regex scripts will not be applied to summarizer input.');
+    console.warn('[Mnemos] Regex engine not found; regex scripts will not be applied to summarizer input.');
 })();
-const LOG_PREFIX = '[Summaryception]';
-const TOAST_TITLE = 'Summaryception';
+const LOG_PREFIX = '[Mnemos]';
+const TOAST_TITLE = 'Mnemos';
 const EXPORT_FORMAT = 2;              // sc_export.format in memory files; bump if the layout changes
 const EMPTY_CONTEXT = '(none yet)';   // {{context_str}} before anything has been summarized
 const LABEL_PLAYER = 'Player';        // speaker labels when Label Speakers by Name is off
@@ -48,9 +48,9 @@ const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Ch
 // chosen position. Deliberately not registered as a SillyTavern macro: unknown
 // macros are left as typed, so the message keeps it and each prompt gets the
 // current memory (a registered macro would be baked in when the message is sent).
-const MEMORY_MACRO = '{{summaryception}}';
-const MEMORY_MACRO_RE = /\{\{\s*summaryception\s*\}\}/i;
-const MEMORY_MACRO_RE_ALL = /\{\{\s*summaryception\s*\}\}/gi;
+const MEMORY_MACRO = '{{mnemos}}';
+const MEMORY_MACRO_RE = /\{\{\s*mnemos\s*\}\}/i;
+const MEMORY_MACRO_RE_ALL = /\{\{\s*mnemos\s*\}\}/gi;
 
 /** Summarize When modes (#25). */
 const TRIGGER = Object.freeze({
@@ -560,7 +560,7 @@ function toContiguousRuns(indices) {
 }
 
 /**
- * Undo Summaryception's ghosting for this chat.
+ * Undo Mnemos's ghosting for this chat.
  *
  * Only messages carrying our own `sc_ghosted` marker are touched. Anything else
  * that is hidden (`is_system`) stays hidden: messages the user hid by hand,
@@ -600,7 +600,7 @@ async function unghostAllMessages() {
     const runs = toContiguousRuns(toUnhide);
     const progressToast = toastr.info(
         `Unhiding ${toUnhide.length} messages...`,
-        'Summaryception — Clearing',
+        'Mnemos — Clearing',
         { timeOut: 0, extendedTimeOut: 0, tapToDismiss: false }
     );
 
@@ -764,7 +764,7 @@ async function repairIfBranched() {
 
         toastr.info(
             `Branch detected — trimmed ${oldSummarizedUpTo - store.summarizedUpTo} turns of stale summary data that referenced messages beyond the branch point.`,
-            'Summaryception — Branch Repair',
+            'Mnemos — Branch Repair',
             { timeOut: TUNING.toastExtended }
         );
     }
@@ -1040,7 +1040,7 @@ async function importMemory(data) {
         const intro = kind === 'different'
             ? `<p>This memory (<strong>${total} snippets</strong>) was exported from a <strong>different chat</strong>. Its turn numbers don't match this chat's messages.</p>`
             : `<p>This export (<strong>${total} snippets</strong>) has no record of which chat it came from.</p>`;
-        mode = await showChoiceDialog('🧠 Summaryception — Import Memory', intro, [
+        mode = await showChoiceDialog('🧠 Mnemos — Import Memory', intro, [
             { id: 'background', icon: 'fa-box-archive', label: 'Carry Over as Earlier History',
                 desc: 'Keep the snippets as memory of what came before. This chat\'s messages stay visible and are summarized normally.' },
             { id: 'restore', icon: 'fa-clock-rotate-left', label: 'Restore as This Chat\'s Memory',
@@ -1124,7 +1124,7 @@ async function importMemory(data) {
 
 // ─── Assistant Turn Utilities ────────────────────────────────────────
 
-/** Pinned with the 📌 button, or holding {{summaryception}} (that message must stay in the prompt too). */
+/** Pinned with the 📌 button, or holding {{mnemos}} (that message must stay in the prompt too). */
 function isPinned(m) {
     return m?.extra?.sc_pinned === true || hasMemoryMacro(m);
 }
@@ -1137,7 +1137,7 @@ function stripMemoryMacro(text) {
     return String(text ?? '').replace(MEMORY_MACRO_RE_ALL, '');
 }
 
-/** A message the user can see in the prompt holds {{summaryception}}: the memory goes there. */
+/** A message the user can see in the prompt holds {{mnemos}}: the memory goes there. */
 function memoryMacroInChat(chat) {
     return Array.isArray(chat) && chat.some(m => m && !m.is_system && hasMemoryMacro(m));
 }
@@ -1181,7 +1181,7 @@ function getVisibleAssistantTurns(chat) {
 /**
  * Build passage text from a range of chat messages.
  * Skips messages that are hidden (by user or system) UNLESS they were
- * hidden by Summaryception (sc_ghosted). Also skips empty messages.
+ * hidden by Mnemos (sc_ghosted). Also skips empty messages.
  */
 /**
  * The summarizer's view of chat[startIdx..endIdx], one "Speaker: text" line a
@@ -1505,7 +1505,7 @@ async function setMessagePinned(idx, pinned) {
     updateUI();
 }
 
-/** Show a message we hid again (it was pinned, or now holds {{summaryception}}). */
+/** Show a message we hid again (it was pinned, or now holds {{mnemos}}). */
 async function unghostMessage(idx) {
     const m = SillyTavern.getContext().chat?.[idx];
     if (!m?.extra?.sc_ghosted) return false;
@@ -1518,7 +1518,7 @@ async function unghostMessage(idx) {
     return true;
 }
 
-/** A message edited to hold {{summaryception}} after we hid it: show it again so the memory can go there. */
+/** A message edited to hold {{mnemos}} after we hid it: show it again so the memory can go there. */
 async function unghostMacroMessages() {
     const { chat } = SillyTavern.getContext();
     let changed = 0;
@@ -1543,19 +1543,19 @@ function refreshPinButtons() {
             .toggleClass('sc-pin-active', pinned)
             .attr('title', macro
                 ? `Holds ${MEMORY_MACRO}: the memory goes here, and the message always stays in the prompt`
-                : pinned ? 'Unpin (Summaryception may hide it once summarized)' : 'Pin: Summaryception never hides this message');
+                : pinned ? 'Unpin (Mnemos may hide it once summarized)' : 'Pin: Mnemos never hides this message');
     });
 }
 
 function installPinButton() {
     const template = $('#message_template .extraMesButtons');
     if (template.length && !template.find('.sc-pin-button').length) {
-        template.prepend('<div class="mes_button sc-pin-button fa-solid fa-thumbtack" title="Pin: Summaryception never hides this message"></div>');
+        template.prepend('<div class="mes_button sc-pin-button fa-solid fa-thumbtack" title="Pin: Mnemos never hides this message"></div>');
     }
     // Messages already rendered before the template was patched
     $('#chat .mes .extraMesButtons').each(function () {
         if (!$(this).find('.sc-pin-button').length) {
-            $(this).prepend('<div class="mes_button sc-pin-button fa-solid fa-thumbtack" title="Pin: Summaryception never hides this message"></div>');
+            $(this).prepend('<div class="mes_button sc-pin-button fa-solid fa-thumbtack" title="Pin: Mnemos never hides this message"></div>');
         }
     });
     $(document).off('click.scpin').on('click.scpin', '.sc-pin-button', async function (e) {
@@ -2861,7 +2861,7 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
 
     const progressToast = toastr.info(
         `Processing backlog: 0 / ${totalBatches} batches (0%)`,
-        'Summaryception Catch-Up',
+        'Mnemos Catch-Up',
         {
             timeOut: 0,
             extendedTimeOut: 0,
@@ -2975,9 +2975,9 @@ async function showCatchupDialog(overflowCount, estimatedCalls) {
         overlay.className = 'sc-catchup-overlay';
         overlay.innerHTML = `
         <div class="sc-catchup-modal">
-        <h3>🧠 Summaryception — Backlog Detected</h3>
+        <h3>🧠 Mnemos — Backlog Detected</h3>
         <div class="sc-catchup-dialog">
-        <p>Summaryception detected <strong>${overflowCount} unsummarized turns</strong>
+        <p>Mnemos detected <strong>${overflowCount} unsummarized turns</strong>
         in this chat (beyond your ${s.verbatimTurns} verbatim limit).</p>
         <p>This will require approximately <strong>${estimatedCalls} summarizer calls</strong> to process.</p>
         <hr>
@@ -3204,7 +3204,7 @@ function updateInjection() {
 
 /**
  * Whether the memory goes into a chat message rather than SillyTavern's
- * injection slot: 'macro' when a visible message holds {{summaryception}},
+ * injection slot: 'macro' when a visible message holds {{mnemos}},
  * 'afterPinned' for Top of chat history with Place After Pinned Messages,
  * else null.
  */
@@ -3230,7 +3230,7 @@ function promptIndices(promptChat, chat) {
     return out;
 }
 
-/** Fill {{summaryception}} in the first prompt message holding it; drop it from any others. */
+/** Fill {{mnemos}} in the first prompt message holding it; drop it from any others. */
 function fillMemoryMacro(promptChat, block) {
     let placed = false;
     for (let i = 0; i < promptChat.length; i++) {
@@ -3274,12 +3274,12 @@ function insertMemoryAfterPinned(promptChat, block) {
  * messages already removed), for real generations only, not dry runs. With
  * Disable Message Hiding on, summarized messages are not hidden, so drop them
  * here: the summary block already stands in for them. It also places the
- * memory in a message ({{summaryception}}, or after pinned messages).
+ * memory in a message ({{mnemos}}, or after pinned messages).
  * Changing this array does not change the chat itself.
  *
  * @param {object[]} chat - Messages for this generation; modified in place
  */
-globalThis.summaryceptionGenerateInterceptor = function (chat) {
+globalThis.mnemosGenerateInterceptor = function (chat) {
     const s = getSettings();
     if (!s.enabled) return;
 
@@ -3407,7 +3407,7 @@ function registerSlashCommands() {
             name: 'sc-status',
             callback: () => {
                 const store = getChatStore();
-                const lines = ['**Summaryception Status**'];
+                const lines = ['**Mnemos Status**'];
                 lines.push(`Summarized up to index: ${store.summarizedUpTo}`);
                 if (store.layers) {
                     for (let i = 0; i < store.layers.length; i++) {
@@ -3419,7 +3419,7 @@ function registerSlashCommands() {
                 }
                 return lines.join('\n');
             },
-            helpString: 'Show Summaryception layer status',
+            helpString: 'Show Mnemos layer status',
         }));
 
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -3445,9 +3445,9 @@ function registerSlashCommands() {
                 }
                 updateInjection();
                 updateUI();
-                return 'Summaryception memory cleared and messages unghosted.';
+                return 'Mnemos memory cleared and messages unghosted.';
             },
-            helpString: 'Clear all Summaryception memory and unghost messages for this chat',
+            helpString: 'Clear all Mnemos memory and unghost messages for this chat',
         }));
 
         const indexArg = ctx.SlashCommandArgument?.fromProps
@@ -3465,7 +3465,7 @@ function registerSlashCommands() {
                 },
                 unnamedArgumentList: indexArg,
                 helpString: pinned
-                    ? 'Pin a message so Summaryception never hides it (it is still summarized with its neighbours)'
+                    ? 'Pin a message so Mnemos never hides it (it is still summarized with its neighbours)'
                     : 'Unpin a message; if it has already been summarized it is hidden again',
             }));
         }
@@ -3779,7 +3779,7 @@ function updateSnippetBrowser() {
         if (target && isMerged(target) && layerIdx > 0) {
             const available = target.sources.filter(id => store.archive[id] && !store.archive[id].gone).length;
             const span = spanOf(target);
-            const choice = await showChoiceDialog('🧠 Summaryception — Delete Snippet',
+            const choice = await showChoiceDialog('🧠 Mnemos — Delete Snippet',
                 `<p>This Layer ${layerIdx} snippet${span ? ` covers <strong>turns ${span[0]}–${span[1]}</strong> and` : ''} was made from <strong>${available} Layer ${layerIdx - 1} snippet${available === 1 ? '' : 's'}</strong>.</p>`, [
                     { id: 'unmerge', icon: 'fa-arrow-turn-down', label: 'Delete and Put Back Its Sources',
                         desc: `The ${available} snippet${available === 1 ? '' : 's'} it was made from return to Layer ${layerIdx - 1} and get merged again later. Nothing drops out of memory.` },
@@ -3797,7 +3797,7 @@ function updateSnippetBrowser() {
                 return;
             }
         } else if (target?.legacy) {
-            if (!confirm('This snippet was merged before Summaryception kept track of sources, so it can\'t be taken apart or rebuilt. Its turns will drop out of memory. Delete it?')) return;
+            if (!confirm('This snippet was merged before Mnemos kept track of sources, so it can\'t be taken apart or rebuilt. Its turns will drop out of memory. Delete it?')) return;
         }
         if (layer) {
             const [sn] = layer.splice(snippetIdx, 1);
@@ -4082,7 +4082,7 @@ function bindUIEvents() {
     $(document).on('click', '#sc_repair', async function () {
         const { chat } = SillyTavern.getContext();
 
-        // An orphan is a message Summaryception hid whose sc_ghosted marker was lost
+        // An orphan is a message Mnemos hid whose sc_ghosted marker was lost
         // (e.g. an older version, or an interrupted Clear Memory). It looks exactly like
         // a message the user hid by hand, so ask before unhiding. Messages that are
         // hidden by design are never candidates: /comment and other typed system
@@ -4108,7 +4108,7 @@ function bindUIEvents() {
 
         const preview = candidates.slice(0, 10).map(i => `#${i}`).join(', ') + (candidates.length > 10 ? ', …' : '');
         if (!confirm(
-            `Found ${candidates.length} hidden assistant message(s) that Summaryception has not marked as summarized: ${preview}.\n\n` +
+            `Found ${candidates.length} hidden assistant message(s) that Mnemos has not marked as summarized: ${preview}.\n\n` +
             'These may be left over from an older version or an interrupted run, but messages you hid yourself look the same.\n\n' +
             'Unhide all of them?'
         )) return;
@@ -4116,7 +4116,7 @@ function bindUIEvents() {
         let repaired = 0;
         const progressToast = toastr.info(
             'Unhiding orphaned messages...',
-            'Summaryception — Repair',
+            'Mnemos — Repair',
             { timeOut: 0, extendedTimeOut: 0, tapToDismiss: false }
         );
 
@@ -4153,7 +4153,7 @@ function bindUIEvents() {
     });
 
     $(document).on('click', '#sc_clear_memory', async function () {
-        if (!confirm('Clear ALL Summaryception memory for this chat and unghost all messages?')) return;
+        if (!confirm('Clear ALL Mnemos memory for this chat and unghost all messages?')) return;
 
         try {
             await unghostAllMessages();
@@ -4186,7 +4186,7 @@ function bindUIEvents() {
     $(document).on('click', '#sc_force_summarize', async function () {
         const s = getSettings();
         if (!s.enabled) {
-            toastr.warning('Enable Summaryception first.');
+            toastr.warning('Enable Mnemos first.');
             return;
         }
         if (isSummarizing) {
@@ -4245,7 +4245,7 @@ function bindUIEvents() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `summaryception_${Date.now()}.json`;
+        a.download = `mnemos_${Date.now()}.json`;
         a.click();
         URL.revokeObjectURL(url);
         toastr.success('Memory exported', TOAST_TITLE);
@@ -4418,7 +4418,7 @@ function bindUIEvents() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `summaryception_prompt_${Date.now()}.txt`;
+        a.download = `mnemos_prompt_${Date.now()}.txt`;
         a.click();
         URL.revokeObjectURL(url);
         toastr.success('Prompt exported.', TOAST_TITLE, { timeOut: TUNING.toastDefault });
@@ -4526,7 +4526,7 @@ function initConnectionUI() {
     const save = () => saveSettings();
 
     // ── Source dropdown ──
-    const sourceSelect = document.getElementById('summaryception_connection_source');
+    const sourceSelect = document.getElementById('mnemos_connection_source');
     if (sourceSelect) {
         sourceSelect.value = s().connectionSource || SOURCE.DEFAULT;
         sourceSelect.addEventListener('change', () => {
@@ -4537,7 +4537,7 @@ function initConnectionUI() {
     }
 
     // ── Connection Profile dropdown ──
-    const profileSelect = document.getElementById('summaryception_connection_profile');
+    const profileSelect = document.getElementById('mnemos_connection_profile');
     if (profileSelect) {
         const populated = populateProfileDropdown(profileSelect, s().connectionProfileId);
         if (!populated) {
@@ -4550,7 +4550,7 @@ function initConnectionUI() {
     }
 
     // ── Ollama URL ──
-    const ollamaUrl = document.getElementById('summaryception_ollama_url');
+    const ollamaUrl = document.getElementById('mnemos_ollama_url');
     if (ollamaUrl) {
         ollamaUrl.value = s().ollamaUrl || 'http://localhost:11434';
         ollamaUrl.addEventListener('input', () => {
@@ -4560,7 +4560,7 @@ function initConnectionUI() {
     }
 
     // ── Ollama Model dropdown ──
-    const ollamaModel = document.getElementById('summaryception_ollama_model');
+    const ollamaModel = document.getElementById('mnemos_ollama_model');
     if (ollamaModel) {
         populateOllamaModelDropdown(ollamaModel, s().ollamaModelsCache || [], s().ollamaModel);
         ollamaModel.addEventListener('change', () => {
@@ -4570,7 +4570,7 @@ function initConnectionUI() {
     }
 
     // ── Ollama Refresh button ──
-    const ollamaRefresh = document.getElementById('summaryception_ollama_refresh');
+    const ollamaRefresh = document.getElementById('mnemos_ollama_refresh');
     if (ollamaRefresh) {
         ollamaRefresh.addEventListener('click', async () => {
             await refreshOllamaModels();
@@ -4578,7 +4578,7 @@ function initConnectionUI() {
     }
 
     // ── OpenAI URL ──
-    const openaiUrl = document.getElementById('summaryception_openai_url');
+    const openaiUrl = document.getElementById('mnemos_openai_url');
     if (openaiUrl) {
         openaiUrl.value = s().openaiUrl || '';
         openaiUrl.addEventListener('input', () => {
@@ -4588,7 +4588,7 @@ function initConnectionUI() {
     }
 
     // ── OpenAI Key ──
-    const openaiKey = document.getElementById('summaryception_openai_key');
+    const openaiKey = document.getElementById('mnemos_openai_key');
     if (openaiKey) {
         openaiKey.value = s().openaiKey || '';
         openaiKey.addEventListener('input', () => {
@@ -4598,7 +4598,7 @@ function initConnectionUI() {
     }
 
     // ── OpenAI Model ──
-    const openaiModel = document.getElementById('summaryception_openai_model');
+    const openaiModel = document.getElementById('mnemos_openai_model');
     if (openaiModel) {
         openaiModel.value = s().openaiModel || '';
         openaiModel.addEventListener('input', () => {
@@ -4608,7 +4608,7 @@ function initConnectionUI() {
     }
 
     // ── OpenAI Max Tokens ──
-    const openaiMaxTokens = document.getElementById('summaryception_openai_max_tokens');
+    const openaiMaxTokens = document.getElementById('mnemos_openai_max_tokens');
     if (openaiMaxTokens) {
         openaiMaxTokens.value = s().openaiMaxTokens || 0;
         openaiMaxTokens.addEventListener('input', () => {
@@ -4618,7 +4618,7 @@ function initConnectionUI() {
     }
 
     // ── OpenAI Test button ──
-    const openaiTest = document.getElementById('summaryception_openai_test');
+    const openaiTest = document.getElementById('mnemos_openai_test');
     if (openaiTest) {
         openaiTest.addEventListener('click', async () => {
             await testOpenAIConnectionHandler();
@@ -4631,9 +4631,9 @@ function initConnectionUI() {
 
 function updateConnectionSubPanels(source) {
     const panels = {
-        profile: document.getElementById('summaryception_profile_settings'),
-        ollama: document.getElementById('summaryception_ollama_settings'),
-        openai: document.getElementById('summaryception_openai_settings'),
+        profile: document.getElementById('mnemos_profile_settings'),
+        ollama: document.getElementById('mnemos_ollama_settings'),
+        openai: document.getElementById('mnemos_openai_settings'),
     };
 
     Object.values(panels).forEach(panel => {
@@ -4687,7 +4687,7 @@ function populateOllamaModelDropdown(selectElement, models, currentValue) {
 async function refreshOllamaModels() {
     const s = getSettings();
     const ollamaUrl = s.ollamaUrl || 'http://localhost:11434';
-    const modelSelect = document.getElementById('summaryception_ollama_model');
+    const modelSelect = document.getElementById('mnemos_ollama_model');
 
     showConnectionStatus('loading', 'Fetching Ollama models...');
 
@@ -4703,7 +4703,7 @@ async function refreshOllamaModels() {
         showConnectionStatus('success', `Found ${models.length} model(s)`);
         toastr.success(`Found ${models.length} Ollama model(s)`, TOAST_TITLE);
     } catch (error) {
-        console.error('[Summaryception] Failed to fetch Ollama models:', error);
+        console.error('[Mnemos] Failed to fetch Ollama models:', error);
         showConnectionStatus('error', `Failed: ${error.message}`);
         toastr.error(`Failed to fetch Ollama models: ${error.message}`, TOAST_TITLE);
     }
@@ -4735,9 +4735,9 @@ async function testOpenAIConnectionHandler() {
 }
 
 function showConnectionStatus(type, message) {
-    const container = document.getElementById('summaryception_connection_status');
-    const icon = document.getElementById('summaryception_connection_status_icon');
-    const text = document.getElementById('summaryception_connection_status_text');
+    const container = document.getElementById('mnemos_connection_status');
+    const icon = document.getElementById('mnemos_connection_status_icon');
+    const text = document.getElementById('mnemos_connection_status_text');
 
     if (!container || !icon || !text) return;
 
@@ -4770,7 +4770,7 @@ async function fetchProfilesFallback(selectElement, currentValue) {
         });
 
         if (!response.ok) {
-            console.warn('[Summaryception] Could not fetch connection profiles from API');
+            console.warn('[Mnemos] Could not fetch connection profiles from API');
             return;
         }
 
@@ -4798,7 +4798,7 @@ async function fetchProfilesFallback(selectElement, currentValue) {
             selectElement.value = currentValue;
         }
     } catch (error) {
-        console.warn('[Summaryception] Could not fetch connection profiles:', error);
+        console.warn('[Mnemos] Could not fetch connection profiles:', error);
     }
 }
 
@@ -4814,7 +4814,7 @@ async function fetchProfilesFallback(selectElement, currentValue) {
     getSettings();
 
     const html = await renderExtensionTemplateAsync(
-        'third-party/Extension-Summaryception',
+        'third-party/Mnemos',
         'settings',
         {}
     );
