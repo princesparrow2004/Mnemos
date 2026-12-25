@@ -70,6 +70,15 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Test macro handling, pinned-message placement, and duplicate/missing injection cases.
 - [ ] Verify generation interception does not mutate unrelated chat messages or prompt content.
 
+## Agreed next investigation — Force Summarize backlog count and batch sizing
+
+- [ ] Trace the exact count path from the live SillyTavern chat array through `getAssistantTurns()`, `isLiveTurn()`, `forceKeepTarget()`, the Force Summarize `overflow`, and `runCatchup()`'s displayed `totalBatches`.
+- [ ] Explain why the device showed `Processing: 0 / 1 batches` despite approximately 2,140 unhidden chat messages and a configured 10-turn batch size; distinguish raw chat messages from assistant turns and identify any filtering or stored-setting mismatch.
+- [ ] Verify that each actual provider request contains no more than the configured number of eligible assistant turns, while preserving the full user/assistant message range for those turns.
+- [ ] Ensure progress reports the real planned work and cannot claim one batch when a large backlog remains; do not infer completion from the initial count alone.
+- [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
+- [ ] Inspect token size per batch as well as turn count; consider a configurable token ceiling so unusually long turns cannot exceed provider TPM limits even when turn-count batching is correct.
+
 ## Agreed next change — provider quota errors and catch-up failure handling
 
 - [x] Parse wrapped provider quota/rate-limit errors from Connection Profile failures (including Google Gemini `429 RESOURCE_EXHAUSTED`) without exposing provider response bodies or credentials.
