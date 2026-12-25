@@ -211,3 +211,13 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Archived lineage renders one level only when each individual source-tree disclosure is expanded, avoiding eager recursive DOM creation.
 - No chat metadata, active snippets, archive records, or saved settings are modified by this UI-only change.
 - Automated regression tests cover the deferred rendering contract and lazy lineage expansion. Live Android/SillyTavern validation remains pending.
+
+
+## Investigation — large-chat load lag with no Mnemos memories (2026-12-25)
+
+- [ ] Reproduce and profile chat-open lifecycle with a multi-thousand-message chat whose Mnemos store is empty; compare with original SummaryCeption under the same chat.
+- [ ] Remove unconditional O(n) chat scans from routine UI refresh when the chat has no Mnemos snippets/ghosts/macros. In particular inspect `updateUI()` ghost-count filtering and `updateInjection()` → `memoryPlacedInMessage()` → `memoryMacroInChat()`.
+- [ ] Audit delayed `onChatChanged()` work (`onChatMutated`, branch repair, edit/fingerprint checks, pin-button refresh) for unnecessary whole-chat passes when the store is empty and no snapshot repair is needed.
+- [ ] Add regression tests proving an empty Mnemos store takes a constant/near-constant fast path and does not traverse thousands of messages during chat-open UI/injection refresh.
+- [ ] Preserve all existing memory, ghosting, pin, macro, and branch-repair behavior for chats that actually contain Mnemos data.
+- [ ] Validate on Android/SillyTavern with a large empty-memory chat and compare against SummaryCeption before calling the lag fixed.
