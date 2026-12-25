@@ -263,7 +263,7 @@ const PROMPT_PRESETS = {
 {{story_txt}}
 </current_passage>
 
-Summarize only the necessary elements from the passage_in_question to coherently continue the prior_context. If the passage_in_question has 2nd person point of view, 'you' pronoun in prose refers to the player. Use the player name in the final response instead of 'you'.
+Summarize only the current_passage. Use recent_raw_history only for continuity, nuance, voice, and relationships; do not summarize those already-completed events again. Its overlapping summary is excluded from long_term_summary_context. If the current_passage has 2nd person point of view, 'you' pronoun in prose refers to the player. Use the player name in the final response instead of 'you'.
 
 IF prior_context has no content: include establishing details in the generated summary, extend the maximum number of short phrases up to 40.
 
@@ -289,7 +289,7 @@ Write in short *phrases* — up to 20; final response must be a single line:`,
 {{story_txt}}
 </current_passage>
 
-Summarize only the necessary elements from the passage_in_question to coherently continue the prior_context.
+Summarize only the current_passage. Use recent_raw_history only for continuity and nuance; do not summarize those completed events again. The overlapping summary is excluded from long_term_summary_context.
 
 Focus on: story progression, plot points, plans, tasks, quests; location changes and current location (reference by name); location interactables encountered, used, or discovered; significant changes to player, NPCs, locations, world, or setting.
 
@@ -794,6 +794,9 @@ async function repairIfBranched() {
         // Recalculate summarizedUpTo from what's still covered
         const ends = store.layers.flatMap(l => (l || []).map(sn => spanOf(sn)?.[1])).filter(Number.isInteger);
         store.summarizedUpTo = ends.length ? Math.max(...ends) : Math.min(oldSummarizedUpTo, chatLength - 1);
+        store.recentBatchRanges = (store.recentBatchRanges || [])
+            .filter(([start]) => Number.isInteger(start) && start < chatLength)
+            .map(([start, end]) => [start, Math.min(end, chatLength - 1)]);
         if (clipped) {
             const token = asyncWorkGuard.capture();
             setTimeout(() => {
@@ -1757,6 +1760,14 @@ async function reconcileChatIndices() {
 
     store.summarizedUpTo = store.summarizedUpTo >= 0 ? mapFloor(store.summarizedUpTo) : -1;
     store.ghostedIndices = store.ghostedIndices.map(mapIdx).filter(i => i >= 0);
+    store.recentBatchRanges = (store.recentBatchRanges || []).map(([a, b]) => {
+        const survivors = [];
+        for (let i = a; i <= b; i++) {
+            const mapped = mapIdx(i);
+            if (mapped >= 0) survivors.push(mapped);
+        }
+        return survivors.length ? [Math.min(...survivors), Math.max(...survivors)] : null;
+    }).filter(Boolean);
 
     await saveChatStore();
     snapshotChat();
@@ -2099,10 +2110,16 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentR
     // Custom/legacy prompts may not yet have the new placeholder. Still provide
     // the raw-history section separately, immediately before the current passage.
     if (!promptTemplate.includes('{{recent_raw_history}}')) {
-        const rawSection = `<recent_raw_history>\n${recentRawHistoryStr}\n</recent_raw_history>\n\n`;
-        const currentStart = prompt.indexOf('<current_passage>');
-        if (currentStart >= 0) prompt = prompt.slice(0, currentStart) + rawSection + prompt.slice(currentStart);
-        else prompt += `\n\n${rawSection}`;
+        const rawSection = `<recent_raw_history>\n${recentRawHistoryStr || '(none yet)'}\n</recent_raw_history>`;
+        const existingStart = prompt.indexOf('<recent_raw_history>');
+        const existingEnd = prompt.indexOf('</recent_raw_history>', existingStart);
+        if (existingStart >= 0 && existingEnd >= 0) {
+            prompt = prompt.slice(0, existingStart) + rawSection + prompt.slice(existingEnd + '</recent_raw_history>'.length);
+        } else {
+            const currentStart = prompt.indexOf('<current_passage>');
+            if (currentStart >= 0) prompt = prompt.slice(0, currentStart) + rawSection + '\n\n' + prompt.slice(currentStart);
+            else prompt += `\n\n${rawSection}`;
+        }
     }
 
     log('── Summarizer Call ──');
@@ -2948,7 +2965,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
                 String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || '')].join('\n');
             estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
         }
-        trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);        trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
+        trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
         if (estimatedInputTokens > TUNING.maxBatchInputTokens) {
             if (batch.length > 1) {
                 const reducedSize = batch.length - 1;
