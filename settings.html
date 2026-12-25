@@ -191,15 +191,17 @@
                                 <div class="sc-setting-row">
                                     <label for="mnemos_profile_gemini_safety_mode">
                                         <span>Gemini Safety Filters</span>
-                                        <small>BLOCK_NONE disables configurable Gemini response blocking across all four supported harm categories.</small>
+                                        <small>Auto uses provider defaults. BLOCK_NONE disables automated blocking but retains safety ratings; OFF disables configurable filtering and omits safety-rating metadata. Applies to the four supported harm categories.</small>
                                     </label>
                                     <select id="mnemos_profile_gemini_safety_mode" class="text_pole">
-                                        <option value="default">Provider Default</option>
-                                        <option value="block-none">BLOCK_NONE (all categories)</option>
+                                        <option value="default">Auto (Provider Default)</option>
+                                        <option value="block-none">BLOCK_NONE (retain safety ratings)</option>
+                                        <option value="off">OFF (no safety ratings)</option>
                                     </select>
                                 </div>
                                 <div class="sc-button-row">
                                     <button id="mnemos_profile_gemini_block_none" class="menu_button" type="button">Gemini BLOCK_NONE</button>
+                                    <button id="mnemos_profile_gemini_off" class="menu_button" type="button">Gemini OFF</button>
                                     <button id="mnemos_profile_reasoning_none" class="menu_button" type="button">Reasoning: None</button>
                                 </div>
                             </div>
