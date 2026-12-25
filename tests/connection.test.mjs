@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import {
     buildOpenAIEndpoint,
     classifyConnectionError,
+    estimateInputTokens,
     extractRetryAfterMs,
     planCatchupBatches,
     redactCredentials,
@@ -399,4 +400,20 @@ test('inconsistent coverage without saved summaries stops without ghosting messa
     assert.match(source, /return BATCH_NO_ELIGIBLE;/);
     assert.match(source, /Catch-up stopped safely:[^']*no saved summary snippets exist/);
     assert.match(source, /Mnemos metadata marks messages through index/);
+});
+
+
+test('conservative input estimate catches oversized 100k-token passages', () => {
+    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
+    assert.equal(estimateInputTokens('x'.repeat(90000), 3), 30000);
+    assert.equal(estimateInputTokens('', 3), 0);
+});
+
+test('catch-up enforces a 30k estimated input ceiling and reduces multi-turn batches', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /maxBatchInputTokens:\s+30_000/);
+    assert.match(source, /estimateInputTokens\(promptChars, 3\)/);
+    assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
+    assert.match(source, /single assistant turn is too large[\s\S]*?It was not sent/);
+    assert.match(source, /result === BATCH_INPUT_TOO_LARGE/);
 });
