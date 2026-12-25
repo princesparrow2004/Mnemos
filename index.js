@@ -13,7 +13,7 @@
 
 // ─── Imports ─────────────────────────────────────────────────────────
 import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
-import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, estimateInputTokens, extractRetryAfterMs, planCatchupBatches, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
+import { applyProfileQuickMode, assembleSummaryBlock as formatSummaryBlock, canRunAutomaticSummarization, classifyConnectionError, createAsyncWorkGuard, estimateContextOverflow, estimateInputTokens, extractRetryAfterMs, planCatchupBatches, redactCredentials, replaceMemoryMacros, resolveInjectionPlacement, collectNonOverlappingSummaryText, selectRecentBatchRanges, snippetOverlapsRanges, textTokenCacheKey, waitForRetry } from './runtime-helpers.mjs';
 import { MNEMOS_VERSION } from './version.mjs';
 import {
     sendSummarizerRequest,
@@ -42,6 +42,7 @@ const LOG_PREFIX = '[Mnemos]';
 const TOAST_TITLE = 'Mnemos';
 const EXPORT_FORMAT = 2;              // sc_export.format in memory files; bump if the layout changes
 const EMPTY_CONTEXT = '(none yet)';   // {{context_str}} before anything has been summarized
+const SUMMARIZER_SECTION_GUIDANCE = 'Context boundaries: long_term_summary_context contains older saved summaries only; recent_raw_history contains already-completed preceding source messages for continuity and nuance only, and must not be summarized again; summarize only current_passage. The recent raw messages replace their overlapping summary in long-term context.';
 const LABEL_PLAYER = 'Player';        // speaker labels when Label Speakers by Name is off
 const LABEL_ASSISTANT = 'Assistant';
 const BATCH_EMPTY_SKIP = 'EMPTY_SKIP';  // covered/empty range repaired or skipped, not a failure
@@ -148,15 +149,19 @@ const NARRATIVE_FACT_EXTRACTOR_PROMPT = `<player_name>
 {{player_name}}
 </player_name>
 
-<prior_context>
+<long_term_summary_context>
 {{context_str}}
-</prior_context>
+</long_term_summary_context>
 
-<passage_in_question>
+<recent_raw_history>
+{{recent_raw_history}}
+</recent_raw_history>
+
+<current_passage>
 {{story_txt}}
-</passage_in_question>
+</current_passage>
 
-Summarize only the necessary elements from the passage_in_question to coherently continue the prior_context. If the passage_in_question has 2nd person point of view, 'you' pronoun in prose refers to the player. Use the player name in the summary output instead of 'you'.
+Summarize only the current_passage. The recent_raw_history contains only already-completed preceding batch source messages: use it for nuance, continuity, voice, and relationships, but do not summarize those events again. Its corresponding summaries are deliberately excluded from long_term_summary_context to prevent duplicate coverage. The long_term_summary_context contains older saved summaries only. If the current_passage has 2nd person point of view, 'you' pronoun in prose refers to the player. Use the player name in the summary output instead of 'you'.
 
 Focus on: character interactions, dialogue tone, and relationship dynamics; emotional beats and character motivations; atmosphere, mood, and sensory details that establish tone; narrative themes and subtext; names, location changes, and time; plot developments and unresolved tensions; details that distinguish this moment from any other.
 
@@ -171,6 +176,7 @@ const defaultSettings = Object.freeze({
     verbatimTokens: 8000,    // token modes: verbatim history to keep after summarizing
     tokenAllowance: 4000,    // 'tokens' mode: growth allowed past verbatimTokens before summarizing
     turnsPerSummary: 3,
+    recentRawHistoryWindow: 1, // number of immediately preceding completed batches; 0 disables raw history
     snippetsPerLayer: 20,
     snippetsPerPromotion: 3,
     maxLayers: 5,
@@ -246,15 +252,19 @@ const PROMPT_PRESETS = {
 {{player_name}}
 </player_name>
 
-<prior_context>
+<long_term_summary_context>
 {{context_str}}
-</prior_context>
+</long_term_summary_context>
 
-<passage_in_question>
+<recent_raw_history>
+{{recent_raw_history}}
+</recent_raw_history>
+
+<current_passage>
 {{story_txt}}
-</passage_in_question>
+</current_passage>
 
-Summarize only the necessary elements from the passage_in_question to coherently continue the prior_context. If the passage_in_question has 2nd person point of view, 'you' pronoun in prose refers to the player. Use the player name in the final response instead of 'you'.
+Summarize only the current_passage. Use recent_raw_history only for continuity, nuance, voice, and relationships; do not summarize those already-completed events again. Its overlapping summary is excluded from long_term_summary_context. If the current_passage has 2nd person point of view, 'you' pronoun in prose refers to the player. Use the player name in the final response instead of 'you'.
 
 IF prior_context has no content: include establishing details in the generated summary, extend the maximum number of short phrases up to 40.
 
@@ -268,15 +278,19 @@ Write in short *phrases* — up to 20; final response must be a single line:`,
 {{player_name}}
 </player_name>
 
-<prior_context>
+<long_term_summary_context>
 {{context_str}}
-</prior_context>
+</long_term_summary_context>
 
-<passage_in_question>
+<recent_raw_history>
+{{recent_raw_history}}
+</recent_raw_history>
+
+<current_passage>
 {{story_txt}}
-</passage_in_question>
+</current_passage>
 
-Summarize only the necessary elements from the passage_in_question to coherently continue the prior_context.
+Summarize only the current_passage. Use recent_raw_history only for continuity and nuance; do not summarize those completed events again. The overlapping summary is excluded from long_term_summary_context.
 
 Focus on: story progression, plot points, plans, tasks, quests; location changes and current location (reference by name); location interactables encountered, used, or discovered; significant changes to player, NPCs, locations, world, or setting.
 
@@ -441,6 +455,7 @@ function getChatStore() {
             layers: [],
             summarizedUpTo: -1,
             ghostedIndices: [],
+            recentBatchRanges: [],
         };
     }
     const store = chatMetadata[MODULE_NAME];
@@ -448,6 +463,7 @@ function getChatStore() {
     // Existing migrations
     if (!Array.isArray(store.layers)) store.layers = [];
     if (!Array.isArray(store.ghostedIndices)) store.ghostedIndices = [];
+    if (!Array.isArray(store.recentBatchRanges)) store.recentBatchRanges = [];
     if (!store.archive || typeof store.archive !== 'object') store.archive = {};
     if (store.lineage !== LINEAGE_VERSION) migrateLineage(store);
 
@@ -461,8 +477,37 @@ function getChatStore() {
         store.summarizedUpTo = ends.length ? Math.max(...ends) : -1;
         log(`Store migration: summarizedUpTo was missing/invalid → derived ${store.summarizedUpTo}`);
     }
+    store.recentBatchRanges = store.recentBatchRanges.filter(range =>
+        Array.isArray(range) && Number.isInteger(range[0]) && Number.isInteger(range[1])
+        && range[0] >= 0 && range[1] >= range[0] && range[1] <= store.summarizedUpTo).slice(-20);
 
     return store;
+}
+
+async function recordCompletedBatchRange(store, startIdx, endIdx) {
+    const previous = Array.isArray(store.recentBatchRanges) ? store.recentBatchRanges : [];
+    const nextRanges = previous.slice();
+    const last = nextRanges[nextRanges.length - 1];
+    if (!last || last[0] !== startIdx || last[1] !== endIdx) nextRanges.push([startIdx, endIdx]);
+    store.recentBatchRanges = nextRanges.slice(-20);
+    try {
+        // A failed metadata write must not make an uncommitted range available
+        // from this in-memory chat store on a later summarization attempt.
+        await saveChatStore();
+    } catch (error) {
+        store.recentBatchRanges = previous;
+        throw error;
+    }
+}
+
+function buildBatchPromptContext(chat, store, currentStartIdx, requestedWindow) {
+    const ranges = selectRecentBatchRanges(store.recentBatchRanges, currentStartIdx, requestedWindow);
+    const longTermSummaryContext = buildFullContext(0, ranges);
+    const recentRawHistory = ranges.map((range, index) => {
+        const passage = buildPassageFromRange(chat, range[0], range[1], null, 'history');
+        return passage.trim() ? `Completed previous batch ${index + 1} (messages ${range[0]}–${range[1]}):\n${passage}` : '';
+    }).filter(Boolean).join('\n\n');
+    return { ranges, longTermSummaryContext, recentRawHistory };
 }
 
 async function saveChatStore() {
@@ -759,6 +804,11 @@ async function repairIfBranched() {
         // Recalculate summarizedUpTo from what's still covered
         const ends = store.layers.flatMap(l => (l || []).map(sn => spanOf(sn)?.[1])).filter(Number.isInteger);
         store.summarizedUpTo = ends.length ? Math.max(...ends) : Math.min(oldSummarizedUpTo, chatLength - 1);
+        // A branch that cuts through a completed batch invalidates that raw window.
+        // Drop it rather than widening it over messages that were never in the batch.
+        store.recentBatchRanges = (store.recentBatchRanges || [])
+            .filter(([start, end]) => Number.isInteger(start) && Number.isInteger(end)
+                && start >= 0 && end >= start && end < chatLength);
         if (clipped) {
             const token = asyncWorkGuard.capture();
             setTimeout(() => {
@@ -1215,7 +1265,7 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'sum
     const s = getSettings();
     const skipPinned = !!s.skipPinnedInSummaries;
     const useNames = s.useSpeakerNames !== false;
-    const useRegex = s.applyRegexToPassage !== false && !!regexEngine;
+    const useRegex = pick !== 'history' && s.applyRegexToPassage !== false && !!regexEngine;
     for (let i = startIdx; i <= endIdx; i++) {
         const m = chat[i];
         if (!m) continue;
@@ -1226,7 +1276,7 @@ function buildPassageFromRange(chat, startIdx, endIdx, stats = null, pick = 'sum
         // A message hidden by us will have sc_ghosted = true
         const isUserHidden = (m.is_system || m.is_hidden) && !m.extra?.sc_ghosted;
         if (isUserHidden) continue;
-        if (pick === 'pinned' ? !isPinned(m) : (skipPinned && isPinned(m))) continue;
+        if (pick === 'pinned' ? !isPinned(m) : (pick !== 'history' && skipPinned && isPinned(m))) continue;
 
         // Label speakers with their real names so the summarizer attributes
         // dialogue to the right person instead of collapsing everyone into
@@ -1329,15 +1379,16 @@ function withPinnedContext(contextStr, chat, endIdx) {
     return `Pinned messages (kept word for word in the story; don't summarize them again):\n${pinned}\n\n${contextStr || EMPTY_CONTEXT}`;
 }
 
-function buildFullContext(downToLayer = 0) {
+function buildFullContext(downToLayer = 0, excludedRanges = []) {
     const store = getChatStore();
     const parts = [];
+    const seen = new Set();
 
     for (let i = store.layers.length - 1; i >= downToLayer; i--) {
         const layer = store.layers[i];
         if (!layer || layer.length === 0) continue;
         for (const sn of layer) {
-            parts.push(sn.text);
+            parts.push(...collectNonOverlappingSummaryText(sn, store.archive, excludedRanges, seen));
         }
     }
 
@@ -1721,6 +1772,18 @@ async function reconcileChatIndices() {
 
     store.summarizedUpTo = store.summarizedUpTo >= 0 ? mapFloor(store.summarizedUpTo) : -1;
     store.ghostedIndices = store.ghostedIndices.map(mapIdx).filter(i => i >= 0);
+    store.recentBatchRanges = (store.recentBatchRanges || []).map(([a, b]) => {
+        const survivors = [];
+        for (let i = a; i <= b; i++) {
+            const mapped = mapIdx(i);
+            if (mapped >= 0) survivors.push(mapped);
+        }
+        // Keep only a complete, still-contiguous remap. A deleted or inserted
+        // message inside the range makes the old batch boundary ambiguous.
+        if (survivors.length !== b - a + 1) return null;
+        const start = Math.min(...survivors), end = Math.max(...survivors);
+        return end - start + 1 === survivors.length ? [start, end] : null;
+    }).filter(Boolean);
 
     await saveChatStore();
     snapshotChat();
@@ -2037,7 +2100,7 @@ async function requestWithTimeout(s, systemPrompt, prompt, userSignal) {
  * Summarize a passage. promptOverride replaces the User Prompt (used for the
  * per-layer merge prompts); it takes the same {{variables}}.
  */
-async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
+async function callSummarizer(storyTxt, contextStr, promptOverride = '', recentRawHistoryStr = '') {
     trace('>>> ENTERING callSummarizer');
     trace('  storyTxt length:', storyTxt?.length ?? 'UNDEFINED');
     trace('  contextStr length:', contextStr?.length ?? 'UNDEFINED');
@@ -2048,10 +2111,34 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
         enabled: s.enabled,
     });
 
-    const prompt = (promptOverride || s.summarizerUserPrompt)
+    const promptTemplate = promptOverride || s.summarizerUserPrompt;
+    const hasLongTermSection = promptTemplate.includes('<long_term_summary_context>');
+    const contextValue = hasLongTermSection
+        ? (contextStr || EMPTY_CONTEXT)
+        : `<long_term_summary_context>\n${contextStr || EMPTY_CONTEXT}\n</long_term_summary_context>`;
+    const hasCurrentSection = promptTemplate.includes('<current_passage>');
+    const storyValue = hasCurrentSection ? storyTxt : `<current_passage>\n${storyTxt}\n</current_passage>`;
+    let prompt = promptTemplate
         .replace('{{player_name}}', getPlayerName())
-        .replace('{{context_str}}', contextStr || EMPTY_CONTEXT)
-        .replace('{{story_txt}}', storyTxt);
+        .replace('{{context_str}}', contextValue)
+        .replace('{{recent_raw_history}}', recentRawHistoryStr || '(none yet)')
+        .replace('{{story_txt}}', storyValue);
+    // Custom/legacy prompts may not yet have the new placeholder. Still provide
+    // the raw-history section separately, immediately before the current passage.
+    if (!promptTemplate.includes('{{recent_raw_history}}')) {
+        const rawSection = `<recent_raw_history>\n${recentRawHistoryStr || '(none yet)'}\n</recent_raw_history>`;
+        const existingStart = prompt.indexOf('<recent_raw_history>');
+        const existingEnd = prompt.indexOf('</recent_raw_history>', existingStart);
+        if (existingStart >= 0 && existingEnd >= 0) {
+            prompt = prompt.slice(0, existingStart) + rawSection + prompt.slice(existingEnd + '</recent_raw_history>'.length);
+        } else {
+            const currentStart = prompt.indexOf('<current_passage>');
+            if (currentStart >= 0) prompt = prompt.slice(0, currentStart) + rawSection + '\n\n' + prompt.slice(currentStart);
+            else prompt += `\n\n${rawSection}`;
+        }
+    }
+
+    prompt += `\n\n${SUMMARIZER_SECTION_GUIDANCE}`;
 
     log('── Summarizer Call ──');
     log('Context str length:', contextStr.length, 'chars');
@@ -2727,14 +2814,34 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
             return true; // Return true so it doesn't think the cycle crashed
         }
 
-        const contextStr = buildFullContext(0); // Saved summary snippets only; never raw chat history.
+        let historyWindow = Math.max(0, Math.min(5, Number(s.recentRawHistoryWindow ?? 1) || 0));
+        let batchContext = buildBatchPromptContext(chat, store, passageStart, historyWindow);
+        let contextStr = batchContext.longTermSummaryContext;
+        let recentRawHistoryStr = batchContext.recentRawHistory;
 
         if (!silent) routineToast('info', `Summarizing ${batch.length} turn${batch.length > 1 ? 's' : ''}…`, TOAST_TITLE, {
             timeOut: TUNING.toastMedium,
             progressBar: true,
         });
 
-        const summary = await callSummarizer(storyTxt, contextStr);
+        let summarizerInput = [storyTxt, contextStr, recentRawHistoryStr,
+            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
+        let estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
+        while (estimatedInputTokens > TUNING.maxBatchInputTokens && historyWindow > 0) {
+            historyWindow--;
+            batchContext = buildBatchPromptContext(chat, store, passageStart, historyWindow);
+            contextStr = batchContext.longTermSummaryContext;
+            recentRawHistoryStr = batchContext.recentRawHistory;
+            summarizerInput = [storyTxt, contextStr, recentRawHistoryStr,
+                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
+            estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
+        }
+        if (estimatedInputTokens > TUNING.maxBatchInputTokens) {
+            if (batch.length > 1) return await summarizeOneBatch(visibleTurns, { silent, maxTurns: batch.length - 1 });
+            toastr.error(`This one-turn passage and its context are too large for Mnemos' safety limit (~${estimatedInputTokens.toLocaleString()} estimated input tokens; limit ${TUNING.maxBatchInputTokens.toLocaleString()}). It was not sent.`, TOAST_TITLE, { timeOut: TUNING.toastExtended });
+            return false;
+        }
+        const summary = await callSummarizer(storyTxt, contextStr, '', recentRawHistoryStr);
         trace('  summary length:', summary?.length ?? 'UNDEFINED');
 
         if (!summary) {
@@ -2759,6 +2866,7 @@ async function summarizeOneBatch(visibleTurns, { silent = false, maxTurns = Infi
 
         await maybePromoteLayer(0);
         await saveChatStore();
+        await recordCompletedBatchRange(store, passageStart, endIdx);
 
         try {
             const ctx = SillyTavern.getContext();
@@ -2856,20 +2964,25 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
             return BATCH_EMPTY_SKIP;
         }
 
-        trace('  About to call buildFullContext...');
-        const contextStr = buildFullContext(0); // Saved summary snippets only; never raw chat history.
-        trace('  buildFullContext returned, length:', contextStr?.length ?? 'UNDEFINED');
-
-        // estimateInputTokens expects the actual text, not a character-count number.
-        // Passing promptChars here coerces (for example) 300000 to the string "300000"
-        // and estimates only the digits, silently bypassing the batch input ceiling.
-        const summarizerInput = [
-            storyTxt,
-            contextStr,
-            String(s.summarizerSystemPrompt || ''),
-            String(s.summarizerUserPrompt || ''),
-        ].join('\n');
-        const estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
+        let historyWindow = Math.max(0, Math.min(5, Number(s.recentRawHistoryWindow ?? 1) || 0));
+        let batchContext = buildBatchPromptContext(chat, store, passageStart, historyWindow);
+        let contextStr = batchContext.longTermSummaryContext;
+        let recentRawHistoryStr = batchContext.recentRawHistory;
+        trace('  Long-term context length:', contextStr?.length ?? 'UNDEFINED');
+        trace('  Recent raw history length:', recentRawHistoryStr?.length ?? 'UNDEFINED');
+        let summarizerInput = [contextStr, recentRawHistoryStr, storyTxt,
+            String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
+        let estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
+        // Drop the oldest raw batch first; preserve the immediate predecessor whenever it fits.
+        while (estimatedInputTokens > TUNING.maxBatchInputTokens && historyWindow > 0) {
+            historyWindow--;
+            batchContext = buildBatchPromptContext(chat, store, passageStart, historyWindow);
+            contextStr = batchContext.longTermSummaryContext;
+            recentRawHistoryStr = batchContext.recentRawHistory;
+            summarizerInput = [contextStr, recentRawHistoryStr, storyTxt,
+                String(s.summarizerSystemPrompt || ''), String(s.summarizerUserPrompt || ''), SUMMARIZER_SECTION_GUIDANCE].join('\n');
+            estimatedInputTokens = estimateInputTokens(summarizerInput, 3);
+        }
         trace('  Estimated total summarizer input tokens:', estimatedInputTokens, 'ceiling:', TUNING.maxBatchInputTokens);
         if (estimatedInputTokens > TUNING.maxBatchInputTokens) {
             if (batch.length > 1) {
@@ -2888,7 +3001,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         }
 
         trace('  About to call callSummarizer...');
-        const summary = await callSummarizer(storyTxt, contextStr);
+        const summary = await callSummarizer(storyTxt, contextStr, '', recentRawHistoryStr);
         trace('  callSummarizer returned, length:', summary?.length ?? 'UNDEFINED');
 
         if (!summary) {
@@ -2913,6 +3026,7 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         await ghostMessagesUpTo(endIdx, passageStart);
         await maybePromoteLayer(0);
         await saveChatStore();
+        await recordCompletedBatchRange(store, passageStart, endIdx);
 
         try {
             const ctx = SillyTavern.getContext();
@@ -3662,6 +3776,8 @@ function updateUI() {
         $('#sc_verbatim_turns').val(s.verbatimTurns);
         $('#sc_verbatim_turns_val').text(s.verbatimTurns);
         $('#sc_turns_per_summary').val(s.turnsPerSummary);
+        $('#sc_recent_raw_history_window').val(s.recentRawHistoryWindow ?? defaultSettings.recentRawHistoryWindow);
+        $('#sc_recent_raw_history_window_val').text(s.recentRawHistoryWindow ?? defaultSettings.recentRawHistoryWindow);
         $('#sc_summarize_delay').val(s.summarizeDelaySeconds);
         $('#sc_summarize_delay_val').text(formatDelay(s.summarizeDelaySeconds));
         $('#sc_turns_per_summary_val').text(s.turnsPerSummary);
@@ -4195,6 +4311,7 @@ function bindUIEvents() {
     const sliders = [
         { id: '#sc_verbatim_turns', key: 'verbatimTurns', display: '#sc_verbatim_turns_val' },
         { id: '#sc_turns_per_summary', key: 'turnsPerSummary', display: '#sc_turns_per_summary_val' },
+        { id: '#sc_recent_raw_history_window', key: 'recentRawHistoryWindow', display: '#sc_recent_raw_history_window_val' },
         { id: '#sc_snippets_per_layer', key: 'snippetsPerLayer', display: '#sc_snippets_per_layer_val' },
         { id: '#sc_snippets_per_promotion', key: 'snippetsPerPromotion', display: '#sc_snippets_per_promotion_val' },
         { id: '#sc_max_layers', key: 'maxLayers', display: '#sc_max_layers_val' },
@@ -4717,6 +4834,7 @@ function bindUIEvents() {
         s.tokenAllowance = defaultSettings.tokenAllowance;
         s.summarizeDelaySeconds = defaultSettings.summarizeDelaySeconds;
         s.turnsPerSummary = defaultSettings.turnsPerSummary;
+        s.recentRawHistoryWindow = defaultSettings.recentRawHistoryWindow;
         s.snippetsPerLayer = defaultSettings.snippetsPerLayer;
         s.snippetsPerPromotion = defaultSettings.snippetsPerPromotion;
         s.maxLayers = defaultSettings.maxLayers;
