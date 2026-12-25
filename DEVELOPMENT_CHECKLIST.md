@@ -70,7 +70,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Added Node regression coverage for retry cleanup, endpoint building, error classification, credential redaction, token-cache identity, and version consistency; CI also syntax-checks the runtime modules.
 
 - [ ] Test SillyTavern connection profiles and supported connection sources.
-- [ ] Add independent Mnemos generation parameters for Connection Profile mode, with a disable toggle and Gemini No-Think / Reasoning None quick-apply modes; preserve the profile's provider, endpoint, credentials, and model.
+- [x] Added independent Mnemos generation parameters for Connection Profile mode (toggle, Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency/Presence Penalty 0.0, and Reasoning/Thinking mode). Gemini No-Think and Reasoning: None quick-apply actions are covered by Node tests; the final request uses SillyTavern's overridePayload while retaining profile routing and prompt/instruct configuration. CI run #61 passed (29 tests plus runtime syntax checks); live provider behavior remains pending device validation.
 - [ ] Test OpenAI-compatible and Ollama configuration, validation, errors, and model selection.
 - [ ] Verify credentials are not exposed in logs, exports, or UI text.
 - [ ] Test timeout, retry, malformed response, empty response, and interrupted-generation handling.
@@ -138,3 +138,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 - Confirmed the default Cache Maximizer could silently do nothing whenever the prompt measurement was absent, stale, or from another chat: `predictContext()` returned `null`, leaving the trigger decision false. Added a conservative current-chat token estimate with 20% headroom for non-chat prompt content and the existing 1% slack; retained the existing Pause Summarization control rather than adding a duplicate toggle. Unpausing now schedules a fresh check against pending turns.
 - Added regression tests for estimated overflow/below-threshold decisions, automatic-work pause gating, resume scheduling, and MESSAGE_RECEIVED wiring. GitHub Actions run #52 passed on 2026-12-25 (24 tests; runtime syntax checks passed). Live SillyTavern functionality remains unverified until exercised in an installed client.
+
+
+## Work log — Connection Profile generation isolation
+
+- Confirmed the profile preset was supplying sampling and reasoning values because Mnemos called `ConnectionManagerRequestService.sendRequest()` without its final `overridePayload` argument.
+- Added an enabled-by-default Mnemos-only generation settings group for Connection Profile requests: Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency Penalty 0.0, Presence Penalty 0.0, and selectable reasoning/thinking mode. The toggle restores the prior profile behavior when disabled.
+- Added Gemini No-Think quick apply (`thinkingBudget: 0`) and Reasoning: None quick apply (`reasoning_effort: 'none'`). Both update the saved mode and are covered by regression tests.
+- Connection Profile provider, URL, key, model, profile preset selection, prompt formatting, and instruct handling remain profile-owned. Mnemos passes only generation overrides as the final payload.
+- GitHub Actions run #61 passed: 29 Node tests, plus `node --check` for `index.js`, `connectionutil.js`, and `runtime-helpers.mjs`. This verifies helper behavior and request wiring, not live requests against every SillyTavern provider; keep the general Connection source behavior issue open for device/provider validation.
