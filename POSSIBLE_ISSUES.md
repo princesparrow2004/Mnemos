@@ -62,10 +62,10 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ### Confirmed from source — high priority
 
-- [ ] **Legacy settings are not migrated.** `getSettings()` creates/reads only `extensionSettings.mnemos`; no read/copy from `extensionSettings.summaryception` was found in the audited source. Existing users may lose access to their old preferences after installing the renamed extension (the old data may still remain in ST settings). Implement a copy-only migration with collision protection and save verification.
-- [ ] **Legacy chat memory is not migrated.** `getChatStore()` creates/reads only `chatMetadata.mnemos`; no migration from `chatMetadata.summaryception` was found. Existing summaries, archives, lineage, and ghosting metadata may appear missing to Mnemos. Design and test a non-destructive per-chat migration before recommending upgrades.
-- [ ] **Legacy macro compatibility is absent.** The current constants recognize `{{mnemos}}` only. Existing chats or prompt templates using `{{summaryception}}` will not be handled by the current macro matcher. Support the old marker during a documented transition, or provide a safe migration that never rewrites message content without consent.
-- [ ] **Connection Profile responses are logged in full.** `connectionutil.js` logs `raw` from `service.sendRequest()` at line 304. Depending on the ST profile implementation, this can include generated story text, provider response metadata, or sensitive fields. Remove the full-object log or gate a strictly redacted/length-limited diagnostic behind explicit debug mode.
+- [x] **Legacy settings migration implemented; verification pending.** `getSettings()` now copies `extensionSettings.summaryception` to `extensionSettings.mnemos` only when the Mnemos key is absent, keeps the original key, fills missing defaults, and schedules ST settings persistence. Add automated tests for fresh installs, legacy-only installs, and both keys already present.
+- [x] **Legacy chat metadata migration implemented; verification pending.** `getChatStore()` copies `chatMetadata.summaryception` to `chatMetadata.mnemos` only when the Mnemos key is absent, preserves the old namespace, and saves metadata. Add tests for legacy-only chats, existing Mnemos stores, malformed metadata, and reload persistence.
+- [x] **Legacy macro compatibility restored.** Both `{{mnemos}}` and `{{summaryception}}` are recognized by the memory marker matcher; verify replacement/stripping behavior in live prompt construction and add regression tests.
+- [x] **Full Connection Profile response logging removed.** The raw response is no longer logged. Review remaining connection warnings and errors for accidental credential/content exposure.
 - [ ] **The extension has no visible automated test suite in the audited root files.** The repository root shown in the available file inventory contains the runtime files, manifest, and license; no test files or test runner configuration were present in that inventory. Establish automated tests for pure logic and migration before expanding functionality.
 
 ### Confirmed from source — medium priority
@@ -106,3 +106,13 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [ ] Test with both original SummaryCeption and Mnemos present, if coexistence is intended.
 - [ ] Validate all findings against real chats using disposable copies before any data migration or ghosting changes.
 
+
+
+### Implemented during first remediation pass — 2026-12-25
+
+- [x] Copy-only settings migration added.
+- [x] Copy-only per-chat metadata migration added.
+- [x] Legacy memory marker support restored.
+- [x] Full Connection Profile response logging removed.
+- [ ] Automated regression tests for all four changes.
+- [ ] Live SillyTavern upgrade/reload validation using disposable chat copies.
