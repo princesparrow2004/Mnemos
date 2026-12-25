@@ -63,6 +63,9 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ### Confirmed from source — medium priority
 
+- [ ] **Token-count fallback accuracy.** Character-ratio estimates can diverge from provider tokenization when SillyTavern tokenization is unavailable; validate fallback pacing and multimodal/long-message behavior.
+- [ ] **Credential exposure outside connection error paths.** Complete the audit of exported diagnostics and saved settings for API keys and authorization headers; the connection request/error/log paths now have targeted redaction coverage.
+
 - [ ] **Settings and chat storage use the same renamed key but separate persistence paths.** Extension preferences use ST's `saveSettingsDebounced()`; chat state uses `saveMetadata()`. Verify migrations and critical operations await or otherwise safely sequence the correct persistence path, especially during chat switching, rapid edits, and interrupted summarization.
 - [ ] **Migration runs as a side effect of reading chat state.** `getChatStore()` calls `migrateLineage(store)` when lineage differs and also repairs missing arrays/archive fields. Audit all call sites to ensure these mutations are eventually persisted; test opening a chat and immediately closing/reloading it.
 - [ ] **Several HTML control IDs retain the old `sc_` prefix.** The settings page has many `sc_*` IDs/classes while the module and visible title are Mnemos. This is not inherently a runtime bug, but it leaves internal naming inconsistent and increases risk of collisions with the upstream extension if both are installed. Decide whether to namespace all DOM hooks under `mnemos_`; if retained, document the compatibility reason and test coexistence.
