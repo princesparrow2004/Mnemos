@@ -566,14 +566,17 @@ test('catch-up awaits and persists one bounded batch before discovering the next
 
 test('summarizer prompt uses two clear sections: saved summary context and current passage', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.ok(source.includes('<prior_context>'));
-    assert.ok(source.includes('{{context_str}}'));
-    assert.ok(source.indexOf('<prior_context>') < source.indexOf('{{context_str}}'));
-    assert.ok(source.includes('</prior_context>'));
-    assert.ok(source.includes('<passage_in_question>'));
-    assert.ok(source.includes('{{story_txt}}'));
-    assert.ok(source.indexOf('<passage_in_question>') < source.indexOf('{{story_txt}}'));
-    assert.ok(source.includes('</passage_in_question>'));
+    const start = source.indexOf('const NARRATIVE_FACT_EXTRACTOR_PROMPT');
+    const end = source.indexOf('const defaultSettings', start);
+    const prompt = source.slice(start, end);
+    assert.ok(prompt.includes('<prior_context>'));
+    assert.ok(prompt.includes('{{context_str}}'));
+    assert.ok(prompt.indexOf('<prior_context>') < prompt.indexOf('{{context_str}}'));
+    assert.ok(prompt.includes('</prior_context>'));
+    assert.ok(prompt.includes('<passage_in_question>'));
+    assert.ok(prompt.includes('{{story_txt}}'));
+    assert.ok(prompt.indexOf('<passage_in_question>') < prompt.indexOf('{{story_txt}}'));
+    assert.ok(prompt.includes('</passage_in_question>'));
     assert.ok(!source.includes('recent_raw_history'));
     assert.ok(!source.includes('long_term_summary_context'));
     assert.ok(!source.includes('current_passage'));
