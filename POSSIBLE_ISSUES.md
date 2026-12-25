@@ -70,7 +70,6 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [ ] **Migration runs as a side effect of reading chat state.** `getChatStore()` calls `migrateLineage(store)` when lineage differs and also repairs missing arrays/archive fields. Audit all call sites to ensure these mutations are eventually persisted; test opening a chat and immediately closing/reloading it.
 - [ ] **Several HTML control IDs retain the old `sc_` prefix.** The settings page has many `sc_*` IDs/classes while the module and visible title are Mnemos. This is not inherently a runtime bug, but it leaves internal naming inconsistent and increases risk of collisions with the upstream extension if both are installed. Decide whether to namespace all DOM hooks under `mnemos_`; if retained, document the compatibility reason and test coexistence.
 - [ ] **The memory metadata uses `sc_` fields.** Prompt/chat message metadata includes keys such as `extra.sc_ghosted` and `extra.sc_memory`. Check collisions if SummaryCeption and Mnemos are installed together and define whether coexistence is supported. Do not rename persisted keys without a migration.
-- [ ] **A legacy version string remains in the startup log.** The initialization log says `v6.7.0 loaded`; this currently matches the manifest version, but future releases can drift if the version is manually changed in only one place. Centralize or test version consistency.
 - [ ] **The default prompt settings and UI need a round-trip audit.** The code includes multiple prompt presets, per-layer prompts, custom prompt slots/import/export, and reset behavior. Verify all settings survive save/reload, import/export, and reset, especially when migrating old namespace data.
 - [ ] **Prompt macro insertion and interceptor behavior need live integration tests.** The manifest names `mnemosGenerateInterceptor`, and the runtime assigns it to `globalThis`. Confirm ST discovers the global hook on every supported version and that dry runs, group chats, continue, swipe, and prompt preview do not duplicate or mutate the live chat.
 - [ ] **The CORS helper falls back from proxy to direct fetch.** Verify this is expected for local and remote endpoints, that abort signals are respected in both paths, and that errors never expose credentials. Test proxy-disabled responses, CORS failures, HTTP errors, and redirects.
@@ -87,7 +86,6 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ### Static checks performed
 
-- [ ] Run JavaScript syntax checks and automated tests in a real checkout.
 - [ ] Install Mnemos in a supported SillyTavern build and test fresh install, upgrade, reload, and uninstall/reinstall.
 - [ ] Test with both original SummaryCeption and Mnemos present, if coexistence is intended.
 - [ ] Validate all findings against real chats using disposable copies before any data migration or ghosting changes.
