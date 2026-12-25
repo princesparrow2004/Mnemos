@@ -70,6 +70,14 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Test macro handling, pinned-message placement, and duplicate/missing injection cases.
 - [ ] Verify generation interception does not mutate unrelated chat messages or prompt content.
 
+## Agreed next change — provider quota errors and catch-up failure handling
+
+- [ ] Parse wrapped provider quota/rate-limit errors from Connection Profile failures (including Google Gemini `429 RESOURCE_EXHAUSTED`) without exposing provider response bodies or credentials.
+- [ ] Honor provider retry-after guidance, including retry delays embedded in wrapped Google error messages; keep retry waits abortable and bounded.
+- [ ] Stop catch-up immediately on a non-retryable batch failure instead of issuing the same failed batch repeatedly; preserve source coverage and retry on a later eligible trigger.
+- [ ] Improve user-facing quota notifications so they distinguish provider rate limits from invalid Connection Profile configuration and explain when retry will occur.
+- [ ] Add regression tests for wrapped Gemini 429/quota errors, retry-delay extraction, true non-retryable profile failures, catch-up stop behavior, and safe notification text.
+
 ## Phase 5 — Connections and summarizer reliability
 
 - [x] Fixed retry-delay abort-listener cleanup; timer completion and abort both remove the listener, covered by Node regression tests.
@@ -161,3 +169,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Added regression assertions for the accurate UI contract and against the stale claims.
 - GitHub Actions run #84 passed on 2026-12-25: all runtime syntax checks and the complete Node test suite.
 - Added a permanent working rule: every behavior change must include a same-change audit of related labels, helper text, tooltips, dialogs, notifications, and documentation, with regression coverage for important contractual wording.
+
+
+## Work log — provider quota and catch-up handling (planned)
+
+- Investigating Google Gemini 429 `RESOURCE_EXHAUSTED` errors wrapped by SillyTavern Connection Profiles. The current structured-status-only classifier can miss the embedded status and incorrectly mark the failure non-retryable. Catch-up also continues through consecutive failed batches instead of stopping immediately on a non-retryable failure.
