@@ -73,3 +73,23 @@ test('runtime uses the tested migration and marker helpers at both storage bound
     assert.match(source, /hasMemoryMacroText\(m\?\.mes\)/);
     assert.match(source, /stripMemoryMacroText\(text\)/);
 });
+
+
+test('empty-store injection fast path avoids chat-wide macro detection but preserves populated-memory placement', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const injection = source.slice(source.indexOf('function updateInjection()'), source.indexOf('// ─── Generation Interceptor'));
+    assert.ok(injection.indexOf("const summaryBlock = assembleSummaryBlock() || '';") < injection.indexOf('memoryPlacedInMessage()'));
+    assert.match(injection, /if \(!summaryBlock\)[\s\S]*?_lastPlacementKey = placementKey;[\s\S]*?return;/);
+    assert.match(injection, /const inMessage = memoryPlacedInMessage\(\);[\s\S]*?const blockToInject = inMessage \? '' : summaryBlock;/);
+    const interceptor = source.slice(source.indexOf('globalThis.mnemosGenerateInterceptor'), source.indexOf('// ─── Event Handlers'));
+    assert.match(interceptor, /memoryPlacedInMessage\(\)/);
+    assert.match(interceptor, /assembleSummaryBlock\(\)/);
+    assert.match(interceptor, /fillMemoryMacro\(chat, block\)/);
+});
+
+test('routine UI refresh uses maintained ghost metadata instead of scanning the chat', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    const ui = source.slice(source.indexOf('function updateUI()'), source.indexOf('// ───', source.indexOf('function updateUI()') + 20));
+    assert.match(ui, /const ghostedCount = store\.ghostedIndices\.length;/);
+    assert.doesNotMatch(ui, /chat\.filter\(m => m\.extra\?\.sc_ghosted\)/);
+});
