@@ -148,6 +148,53 @@
                                     ⚠️ Consider using Default or OpenAI Compatible instead.
                                 </small>
                             </div>
+                            <div class="sc-row">
+                                <label class="checkbox_label" for="mnemos_profile_generation_enabled">
+                                    <input type="checkbox" id="mnemos_profile_generation_enabled" checked />
+                                    <span>Use Mnemos Generation Parameters</span>
+                                </label>
+                                <small class="sc-hint">Overrides the profile preset's sampling, token limit, and reasoning fields for Mnemos requests only. The profile still supplies its provider, URL, API key, model, and prompt formatting.</small>
+                            </div>
+                            <div id="mnemos_profile_generation_fields">
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_temperature"><span>Temperature</span></label>
+                                    <input id="mnemos_profile_temperature" type="number" class="text_pole" min="0" max="2" step="0.05" value="0.2" />
+                                </div>
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_max_tokens"><span>Max Tokens</span></label>
+                                    <input id="mnemos_profile_max_tokens" type="number" class="text_pole" min="1" step="50" value="600" />
+                                </div>
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_top_p"><span>Top P</span></label>
+                                    <input id="mnemos_profile_top_p" type="number" class="text_pole" min="0" max="1" step="0.05" value="1" />
+                                </div>
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_frequency_penalty"><span>Frequency Penalty</span></label>
+                                    <input id="mnemos_profile_frequency_penalty" type="number" class="text_pole" min="-2" max="2" step="0.05" value="0" />
+                                </div>
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_presence_penalty"><span>Presence Penalty</span></label>
+                                    <input id="mnemos_profile_presence_penalty" type="number" class="text_pole" min="-2" max="2" step="0.05" value="0" />
+                                </div>
+                                <div class="sc-setting-row">
+                                    <label for="mnemos_profile_reasoning_mode">
+                                        <span>Reasoning / Thinking Mode</span>
+                                        <small>Auto leaves the field unset. Gemini No-Think sets thinkingBudget to 0.</small>
+                                    </label>
+                                    <select id="mnemos_profile_reasoning_mode" class="text_pole">
+                                        <option value="auto">Auto / Provider Default</option>
+                                        <option value="none">None</option>
+                                        <option value="low">Low</option>
+                                        <option value="medium">Medium</option>
+                                        <option value="high">High</option>
+                                        <option value="gemini-no-think">Gemini No-Think (thinkingBudget: 0)</option>
+                                    </select>
+                                </div>
+                                <div class="sc-button-row">
+                                    <button id="mnemos_profile_gemini_no_think" class="menu_button" type="button">Gemini No-Think</button>
+                                    <button id="mnemos_profile_reasoning_none" class="menu_button" type="button">Reasoning: None</button>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- ── Ollama Sub-panel ── -->
