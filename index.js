@@ -4369,7 +4369,7 @@ function bindUIEvents() {
                 toastr.info('Nothing to summarize — no eligible unsummarized assistant turns remain beyond the keep window.', TOAST_TITLE);
                 return;
             }
-            toastr.info(`${plan.overflow} eligible assistant turns to process in ${plan.totalBatches} batches (up to ${plan.batchSize} turns each). The chat contains ${chat.length} raw messages.`, TOAST_TITLE, { timeOut: TUNING.toastDefault });
+            toastr.info(`${plan.overflow} eligible assistant turns to process in ${plan.totalBatches} batches (up to ${plan.batchSize} turns each). The chat contains ${chat.length} raw messages; ${visibleTurns.length} live assistant turns; summarizedUpTo=${chatStore.summarizedUpTo}; saved snippets=${countSnippets(chatStore.layers)}.`, TOAST_TITLE, { timeOut: TUNING.toastDefault });
 
             await runCatchup(visibleTurns, plan.overflow, keep);
             drainTarget = null;
