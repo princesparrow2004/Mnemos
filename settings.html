@@ -1,7 +1,7 @@
 <div class="sc-settings">
     <div class="inline-drawer">
         <div class="inline-drawer-toggle inline-drawer-header">
-            <b>🧠 Summaryception</b>
+            <b>🧠 Mnemos</b>
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -13,7 +13,7 @@
             <div class="sc-row">
                 <label class="checkbox_label" for="sc_enabled">
                     <input type="checkbox" id="sc_enabled" />
-                    <span>Enable Summaryception</span>
+                    <span>Enable Mnemos</span>
                 </label>
             </div>
 
@@ -110,7 +110,7 @@
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
                 <div class="inline-drawer-content">
-                    <div id="summaryception_connection_settings" class="sc-connection-section">
+                    <div id="mnemos_connection_settings" class="sc-connection-section">
                         <small class="sc-help-text">
                             Choose which LLM connection to use for summarization. Use a cheaper/faster model
                             to save costs while keeping your main API for RP.
@@ -118,10 +118,10 @@
 
                         <!-- Connection Source Selector -->
                         <div class="sc-setting-row">
-                            <label for="summaryception_connection_source">
+                            <label for="mnemos_connection_source">
                                 <span>Connection Source</span>
                             </label>
-                            <select id="summaryception_connection_source" class="text_pole">
+                            <select id="mnemos_connection_source" class="text_pole">
                                 <option value="default">Default (Main API)</option>
                                 <option value="profile">Connection Profile</option>
                                 <option value="ollama">Ollama (Local)</option>
@@ -130,12 +130,12 @@
                         </div>
 
                         <!-- ── Connection Profile Sub-panel ── -->
-                        <div id="summaryception_profile_settings" class="sc-sub-panel" style="display: none;">
+                        <div id="mnemos_profile_settings" class="sc-sub-panel" style="display: none;">
                             <div class="sc-setting-row">
-                                <label for="summaryception_connection_profile">
+                                <label for="mnemos_connection_profile">
                                     <span>Connection Profile</span>
                                 </label>
-                                <select id="summaryception_connection_profile" class="text_pole">
+                                <select id="mnemos_connection_profile" class="text_pole">
                                     <option value="">-- Select a Profile --</option>
                                 </select>
                             </div>
@@ -151,23 +151,23 @@
                         </div>
 
                         <!-- ── Ollama Sub-panel ── -->
-                        <div id="summaryception_ollama_settings" class="sc-sub-panel" style="display: none;">
+                        <div id="mnemos_ollama_settings" class="sc-sub-panel" style="display: none;">
                             <div class="sc-setting-row">
-                                <label for="summaryception_ollama_url">
+                                <label for="mnemos_ollama_url">
                                     <span>Ollama URL</span>
                                 </label>
-                                <input id="summaryception_ollama_url" type="text" class="text_pole"
+                                <input id="mnemos_ollama_url" type="text" class="text_pole"
                                        placeholder="http://localhost:11434" />
                             </div>
                             <div class="sc-setting-row">
-                                <label for="summaryception_ollama_model">
+                                <label for="mnemos_ollama_model">
                                     <span>Model</span>
                                 </label>
                                 <div class="sc-input-group">
-                                    <select id="summaryception_ollama_model" class="text_pole">
+                                    <select id="mnemos_ollama_model" class="text_pole">
                                         <option value="">-- Select Model --</option>
                                     </select>
-                                    <div id="summaryception_ollama_refresh"
+                                    <div id="mnemos_ollama_refresh"
                                          class="menu_button menu_button_icon"
                                          title="Refresh model list from Ollama">
                                         <span class="fa-solid fa-arrows-rotate"></span>
@@ -185,37 +185,37 @@
                         </div>
 
                         <!-- ── OpenAI Compatible Sub-panel ── -->
-                        <div id="summaryception_openai_settings" class="sc-sub-panel" style="display: none;">
+                        <div id="mnemos_openai_settings" class="sc-sub-panel" style="display: none;">
                             <div class="sc-setting-row">
-                                <label for="summaryception_openai_url">
+                                <label for="mnemos_openai_url">
                                     <span>Endpoint URL</span>
                                 </label>
-                                <input id="summaryception_openai_url" type="text" class="text_pole"
+                                <input id="mnemos_openai_url" type="text" class="text_pole"
                                        placeholder="http://localhost:1234/v1 or https://openrouter.ai/api/v1" />
                             </div>
                             <div class="sc-setting-row">
-                                <label for="summaryception_openai_key">
+                                <label for="mnemos_openai_key">
                                     <span>API Key</span>
                                 </label>
-                                <input id="summaryception_openai_key" type="password" class="text_pole"
+                                <input id="mnemos_openai_key" type="password" class="text_pole"
                                        placeholder="(optional, for cloud services)" autocomplete="off" />
                             </div>
                             <div class="sc-setting-row">
-                                <label for="summaryception_openai_model">
+                                <label for="mnemos_openai_model">
                                     <span>Model Name</span>
                                 </label>
-                                <input id="summaryception_openai_model" type="text" class="text_pole"
+                                <input id="mnemos_openai_model" type="text" class="text_pole"
                                        placeholder="e.g. gpt-4o-mini, llama-3.1-8b" />
                             </div>
                             <div class="sc-setting-row">
-                                <label for="summaryception_openai_max_tokens">
+                                <label for="mnemos_openai_max_tokens">
                                     <span>Max Tokens</span>
                                 </label>
-                                <input id="summaryception_openai_max_tokens" type="number" class="text_pole"
+                                <input id="mnemos_openai_max_tokens" type="number" class="text_pole"
                                        min="0" step="100" placeholder="0 = no limit (provider default)" />
                             </div>
                             <div class="sc-setting-row">
-                                <div id="summaryception_openai_test"
+                                <div id="mnemos_openai_test"
                                      class="menu_button menu_button_icon"
                                      title="Test the OpenAI-compatible connection">
                                     <span class="fa-solid fa-plug-circle-check"></span>
@@ -256,9 +256,9 @@
                         </div>
 
                         <!-- Connection Status Indicator -->
-                        <div id="summaryception_connection_status" class="sc-connection-status" style="display: none;">
-                            <span id="summaryception_connection_status_icon" class="fa-solid fa-circle"></span>
-                            <span id="summaryception_connection_status_text"></span>
+                        <div id="mnemos_connection_status" class="sc-connection-status" style="display: none;">
+                            <span id="mnemos_connection_status_icon" class="fa-solid fa-circle"></span>
+                            <span id="mnemos_connection_status_text"></span>
                         </div>
                     </div>
                 </div>
@@ -409,7 +409,7 @@
                             small models reliably use it, but the block moves with every new turn, so the summary and the
                             messages after it are processed again on most turns. In every position, a summary update
                             re-processes the whole history, because the oldest turns are hidden at the same time.
-                            <br />To place the memory at an exact spot instead, put <code>\{{summaryception}}</code> in a
+                            <br />To place the memory at an exact spot instead, put <code>\{{mnemos}}</code> in a
                             message (for example a pinned one, or a <code>/sys</code> note): every prompt gets the current
                             memory there, the message is never hidden, and the position below is ignored while it's in the chat.
                         </small>
@@ -657,7 +657,7 @@
 
                     <h4 class="sc-section-title">Maintenance</h4>
                     <div class="sc-button-row">
-                        <button id="sc_repair" class="menu_button" title="Unhide assistant messages left hidden without a Summaryception marker">
+                        <button id="sc_repair" class="menu_button" title="Unhide assistant messages left hidden without a Mnemos marker">
                             <i class="fa-solid fa-wrench"></i> Repair Orphans
                         </button>
                         <button id="sc_reset_defaults" class="menu_button" title="Reset pacing, injection, prompts and output settings. Memory and connection are kept.">
