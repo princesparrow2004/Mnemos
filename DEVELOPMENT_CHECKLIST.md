@@ -40,8 +40,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 3 — Core behavior and data safety
 
-- [ ] Add chat-ID/generation-token guards to delayed summarization, stale-snippet regeneration, chat-change repair, and pacing UI refresh; cancel or invalidate pending work when chats switch or Mnemos is disabled, and catch async callback failures.
-- [ ] Add Node regression tests for stale callback invalidation across chat switches/disable/re-enable and rejection handling.
+- [x] Added chat-ID/generation-token guards to delayed summarization, stale-snippet regeneration, chat-change repair, prompt-measure bookkeeping, deletion repair, and pacing UI refresh; chat switches and disabling Mnemos invalidate pending work and abort active summarization; delayed async failures are caught and logged.
+- [x] Added Node regression tests for stale callback invalidation across chat switches/disable/re-enable and runtime guard wiring/rejection handling.
 
 - [ ] Audit summary generation, recursive/layered summarization, catch-up, and backlog handling.
 - [ ] Test message anchors/source tracking and ensure summaries do not silently lose source coverage.
@@ -52,8 +52,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 4 — Prompt injection and caching
 
-- [ ] Audit and stabilize prompt assembly for `{{mnemos}}`, extension-prompt depth/position/role, pinned-message placement, and layer promotion/merge updates; preserve unchanged prompt prefixes where possible.
-- [ ] Extract dependency-free prompt assembly/placement helpers and add Node regression tests for append/merge prefix stability, deterministic ordering, macro insertion/deduplication, and placement arguments.
+- [x] Audited prompt assembly and placement. Extracted deterministic summary serialization, macro replacement/deduplication, and depth/position/role resolution helpers. Appending snippets preserves the serialized prefix; merges alter only the segment they replace. Existing pinned-message insertion remains anchored before the first unsummarized message.
+- [x] Added Node regression tests for append/merge prefix stability, deterministic serialization, macro insertion/deduplication, and extension-prompt placement arguments.
 
 - [ ] Audit memory injection positions, roles, depth, and macro placement.
 - [ ] Verify injection remains stable between summary updates where prefix caching is expected.
@@ -118,3 +118,14 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Centralized the startup version string in version.mjs and added a CI assertion that it matches manifest.json.
 - Added tests/connection.test.mjs and CI syntax checks for index.js, connectionutil.js, and runtime-helpers.mjs.
 - GitHub Actions run #28 passed on 2026-12-25 (runtime syntax checks and Node tests). Live SillyTavern integration tests remain deliberately deferred; no live runtime claims are made.
+
+
+## Work log — prompt stability and async isolation
+
+- Extracted deterministic summary-block serialization and wired the runtime to it. Appending new snippets preserves the previous serialized prefix; replacing merged snippets changes only the portion that is actually replaced.
+- Extracted extension-prompt placement resolution and tested chat-top depth, in-chat depth clamping, role selection, and World Info scan setting.
+- Extracted prompt macro replacement for both Mnemos and legacy markers; only the first marker receives memory and duplicate markers are removed from the prompt copy without mutating the source chat.
+- Added a chat-ID plus generation-token guard for delayed/background work. Chat changes invalidate pending callbacks and abort active summarization; disabling Mnemos invalidates work, clears delayed timers, and aborts active summarization.
+- Guarded stale-snippet regeneration, delayed summarization, branch repair callbacks, deletion repair, delayed edit checks, prompt-measure bookkeeping, and pacing readout updates. Async failures are caught and logged rather than left as unhandled rejections.
+- Added regression tests for prompt assembly, prefix stability across append/merge, macro behavior, placement settings, async guard invalidation, and runtime wiring.
+- GitHub Actions run #42 passed on 2026-12-25: runtime syntax checks and 21 Node tests. Live SillyTavern/provider prompt-cache behavior remains deferred and is not claimed as verified.
