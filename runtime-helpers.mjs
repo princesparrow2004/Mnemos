@@ -7,9 +7,9 @@ export function buildOpenAIEndpoint(input) {
     if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
         throw new TypeError('OpenAI-compatible URL must use HTTP or HTTPS.');
     }
-    let path = parsed.pathname.replace(/\\/+$/, '');
-    if (!/\\/chat\\/completions$/i.test(path)) {
-        path = /\\/v1$/i.test(path) ? path + '/chat/completions' : path + '/v1/chat/completions';
+    let path = parsed.pathname.replace(/\/+$/, '');
+    if (!/\/chat\/completions$/i.test(path)) {
+        path = /\/v1$/i.test(path) ? path + '/chat/completions' : path + '/v1/chat/completions';
     }
     parsed.pathname = path || '/v1/chat/completions';
     return parsed.toString();
@@ -35,24 +35,25 @@ export function redactCredentials(value, secrets = []) {
         text = text.split(secret).join('[REDACTED]');
     }
     return text
-        .replace(/(Bearer\\s+)[^\\s"'<>]+/gi, '$1[REDACTED]')
-        .replace(/([?&](?:api[_-]?key|access[_-]?token|token|key)=)[^&#\\s]+/gi, '$1[REDACTED]')
-        .replace(/(https?:\\/\\/)[^/@\\s]+:[^/@\\s]+@/gi, '$1[REDACTED]@');
+        .replace(/(Bearer\s+)[^\s"'<>]+/gi, '$1[REDACTED]')
+        .replace(/([?&](?:api[_-]?key|access[_-]?token|token|key)=)[^&#\s]+/gi, '$1[REDACTED]')
+        .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, '$1[REDACTED]@');
 }
 
 export function waitForRetry(delay, signal, timers = globalThis) {
     if (signal?.aborted) return Promise.resolve();
     return new Promise(resolve => {
         let settled = false;
+        let timer;
         const finish = () => {
             if (settled) return;
             settled = true;
-            timers.clearTimeout(timer);
+            if (timer !== undefined) timers.clearTimeout(timer);
             signal?.removeEventListener('abort', onAbort);
             resolve();
         };
         const onAbort = finish;
-        const timer = timers.setTimeout(finish, delay);
+        timer = timers.setTimeout(finish, delay);
         signal?.addEventListener('abort', onAbort, { once: true });
         if (signal?.aborted) finish();
     });
