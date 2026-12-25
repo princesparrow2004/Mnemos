@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import {
     buildOpenAIEndpoint,
     classifyConnectionError,
-    estimateInputTokens,
     extractRetryAfterMs,
+    isContextWindowError,
     planCatchupBatches,
     redactCredentials,
     textTokenCacheKey,
@@ -443,22 +443,24 @@ test('inconsistent coverage without saved summaries stops without ghosting messa
 });
 
 
-test('conservative input estimate catches oversized 100k-token passages', () => {
-    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
-    assert.equal(estimateInputTokens('x'.repeat(300003), 3), 100001);
-    assert.equal(estimateInputTokens('', 3), 0);
-    assert.equal(estimateInputTokens('漢字', 3), 2);
+test('provider context-window errors are distinguished from quota and generic request failures', () => {
+    assert.equal(isContextWindowError(new Error('maximum context length is 131072 tokens')), true);
+    assert.equal(isContextWindowError(new Error('HTTP 400: prompt is too long for this model')), true);
+    assert.equal(isContextWindowError(new Error('Request entity too large')), true);
+    assert.equal(isContextWindowError(new Error('HTTP 429 RESOURCE_EXHAUSTED: quota exceeded')), false);
+    assert.equal(isContextWindowError(new Error('HTTP 400: invalid API key')), false);
+    const wrapped = new Error('API request failed', { cause: new Error('input tokens exceed the model context window') });
+    assert.equal(isContextWindowError(wrapped), true);
 });
 
-test('catch-up enforces a 100k estimated input ceiling and reduces multi-turn batches', async () => {
+test('catch-up has no fixed estimated-token ceiling and adapts only after provider context rejection', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /maxBatchInputTokens:\s+100_000/);
-    assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
-    assert.match(source, /if \(batch\.length > 1\)[\s\S]*?reducedSize = batch\.length - 1/);
-    assert.match(source, /onBatchSizeReduced\(reducedSize\)/);
+    assert.doesNotMatch(source, /maxBatchInputTokens|BATCH_INPUT_TOO_LARGE|estimateInputTokens\(summarizerInput/);
+    assert.match(source, /if \(isContextWindowError\(lastSummarizerFailure\)\)/);
+    assert.match(source, /const reducedSize = batch\.length - 1;[\s\S]*?Provider context limit rejected batch/);
+    assert.match(source, /Provider context limit rejected source range[\s\S]*?splitEndIdx/);
+    assert.match(source, /No source coverage was advanced and no messages were hidden/);
     assert.match(source, /totalBatches = Math\.max\(alreadyProcessed \+ 1, alreadyProcessed \+ Math\.ceil\(currentPlan\.overflow \/ reducedBatchSize\)\)/);
-    assert.match(source, /one-turn passage plus its context is too large[\s\S]*?It was not sent/);
-    assert.match(source, /result === BATCH_INPUT_TOO_LARGE/);
 });
 
 
@@ -505,15 +507,11 @@ test('SillyTavern wrapped Connection Profile errors retain their actionable caus
 });
 
 
-test('catch-up estimates actual summarizer text instead of the numeric character count', async () => {
+test('catch-up does not preflight requests with a Mnemos-wide token estimate', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /const summarizerInput = \[[\s\S]*?contextStr,[\s\S]*?storyTxt,[\s\S]*?summarizerSystemPrompt[\s\S]*?summarizerUserPrompt[\s\S]*?\]\.join\('\\n'\)/);
-    assert.match(source, /estimateInputTokens\(summarizerInput, 3\)/);
-    assert.doesNotMatch(source, /estimateInputTokens\(promptChars, 3\)/);
-    // The previous bug estimated the digits in a numeric length (e.g. "300000"),
-    // not the 300,000 characters represented by that length.
-    assert.equal(estimateInputTokens('x'.repeat(300000), 3), 100000);
-    assert.ok(estimateInputTokens('x'.repeat(300003), 3) > 100000);
+    assert.doesNotMatch(source, /estimateInputTokens\(/);
+    assert.doesNotMatch(source, /maxBatchInputTokens|BATCH_INPUT_TOO_LARGE/);
+    assert.match(source, /isContextWindowError\(lastSummarizerFailure\)/);
 });
 
 
@@ -586,8 +584,8 @@ test('catch-up awaits and persists one bounded batch before discovering the next
     assert.ok(workerStart >= 0 && workerEnd > workerStart);
     const worker = source.slice(workerStart, workerEnd);
     assert.match(worker, /buildPassageFromRange\(chat, passageStart, endIdx, passageStats\)/);
-    assert.ok(worker.includes("const summarizerInput = [contextStr, storyTxt"));
-    assert.ok(worker.includes(".join('\\n')"));
+    assert.doesNotMatch(worker, /summarizerInput|estimateInputTokens/);
+    assert.match(worker, /const contextStr = buildFullContext\(0\); \/\/ Saved summary snippets only; never raw chat history\./);
     assert.match(worker, /await callSummarizer\(storyTxt, contextStr\)/);
     const snippetPush = worker.indexOf('store.layers[0].push');
     const firstPersistAfterPush = worker.indexOf('await saveChatStore()', snippetPush);

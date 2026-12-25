@@ -117,7 +117,6 @@ test('catch-up splits an oversized sparse-turn source range sequentially at mess
     assert.match(worker, /if \(endIdx > passageStart\)[\s\S]*?Math\.floor\(\(passageStart \+ endIdx\) \/ 2\)[\s\S]*?summarizeOneBatchFromTurns\(visibleTurns, 1, onBatchSizeReduced, splitEndIdx\)/);
     assert.match(worker, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
     assert.ok(worker.indexOf('const summary = await callSummarizer(storyTxt, contextStr)') < worker.lastIndexOf('store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx)'));
-    assert.match(worker, /if \(estimatedInputTokens > TUNING\.maxBatchInputTokens\)/);
 });
 
 test('passage diagnostics measure raw and post-regex text without logging message content', async () => {
