@@ -12,6 +12,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [ ] Keep all update checks and update links pointed to `princesparrow2004/Mnemos`, never the upstream repository.
 - [ ] Work on `dev`; only promote tested, reviewed changes to `main` deliberately.
 - [ ] Add regression tests for fixes and new behavior, and run the relevant test suite before merging.
+- [ ] **Permanent UI/documentation parity rule:** Whenever runtime behavior, defaults, constraints, or feature scope changes, search and update every related settings label, helper text, tooltip, dialog, notification, and user-facing document in the same change. Before marking work complete or merging, compare the user-visible copy against the actual implementation and add regression coverage for important contractual wording. Never leave descriptions that claim disabled behavior is still active.
+
+## Agreed next change — correct Connection Profile settings descriptions
+
+- [ ] Update every Connection Profile description to state that the profile supplies provider, endpoint, API key, and model only; Mnemos sends only its own summarization instructions and chat history, with SillyTavern preset and instruct injection disabled.
+- [ ] Add a regression test that rejects stale claims about active presets, prompt formatting, or instruct templates and checks the accurate UI contract.
 
 ## Agreed next change — strict Connection Profile prompt isolation
 
@@ -138,7 +144,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 - Confirmed the profile preset was supplying sampling and reasoning values because Mnemos called `ConnectionManagerRequestService.sendRequest()` without its final `overridePayload` argument.
 - Added an enabled-by-default Mnemos-only generation settings group for Connection Profile requests: Temperature 0.2, Max Tokens 600, Top P 1.0, Frequency Penalty 0.0, Presence Penalty 0.0, and selectable reasoning/thinking mode. Gemini No-Think and Reasoning: None quick-apply actions are covered by Node tests; Auto explicitly neutralizes profile reasoning_effort. CI run #67 passed: 29 tests, 0 failures, plus runtime syntax checks.
-- Existing behavior intentionally kept the selected Connection Profile's preset, prompt formatting, and instruct handling; the next prompt-isolation change must disable all host prompt injection while preserving only provider routing, endpoint, credentials, and model.
+- At the time of this earlier generation-parameter change, the selected Connection Profile's preset, prompt formatting, and instruct handling were still active. The later strict prompt-isolation change superseded that behavior and disabled host preset/instruct injection.
 
 
 ## Work log — strict Connection Profile prompt isolation
