@@ -12,6 +12,7 @@
  */
 
 // ─── Imports ─────────────────────────────────────────────────────────
+import { copyLegacyNamespace, hasMemoryMacroText, stripMemoryMacroText } from './compat.mjs';
 import {
     sendSummarizerRequest,
     fetchOllamaModels,
@@ -49,9 +50,6 @@ const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Ch
 // macros are left as typed, so the message keeps it and each prompt gets the
 // current memory (a registered macro would be baked in when the message is sent).
 const MEMORY_MACRO = '{{mnemos}}';
-const MEMORY_MACRO_RE = /\\{\\{\\s*(?:mnemos|summaryception)\\s*\\}\\}/i;
-const MEMORY_MACRO_RE_ALL = /\\{\\{\\s*(?:mnemos|summaryception)\\s*\\}\\}/gi;
-
 /** Summarize When modes (#25). */
 const TRIGGER = Object.freeze({
     TURNS: 'turns',                         // every N turns past Verbatim Turns
@@ -398,13 +396,8 @@ function debugVisibleTurns(chat, store) {
 
 function getSettings() {
     const { extensionSettings } = SillyTavern.getContext();
-    // One-time, copy-only migration from the original SummaryCeption namespace.
-    // Keep the legacy key intact so rollback and other installed extensions remain safe.
-    let migratedLegacySettings = false;
-    if (!extensionSettings[MODULE_NAME] && extensionSettings.summaryception && typeof extensionSettings.summaryception === 'object') {
-        extensionSettings[MODULE_NAME] = structuredClone(extensionSettings.summaryception);
-        migratedLegacySettings = true;
-    }
+    // Copy legacy settings only when no Mnemos namespace exists; retain the source key.
+    const migratedLegacySettings = copyLegacyNamespace(extensionSettings, 'summaryception', MODULE_NAME);
     if (!extensionSettings[MODULE_NAME]) {
         extensionSettings[MODULE_NAME] = structuredClone(defaultSettings);
     }
@@ -440,10 +433,8 @@ function saveSettings() {
 function getChatStore() {
     const ctx = SillyTavern.getContext();
     const { chatMetadata } = ctx;
-    // Copy legacy per-chat memory once. Never delete or mutate the original
-    // SummaryCeption namespace, and never overwrite an existing Mnemos store.
-    if (!chatMetadata[MODULE_NAME] && chatMetadata.summaryception && typeof chatMetadata.summaryception === 'object') {
-        chatMetadata[MODULE_NAME] = structuredClone(chatMetadata.summaryception);
+    // Copy legacy per-chat memory once; preserve the original metadata namespace.
+    if (copyLegacyNamespace(chatMetadata, 'summaryception', MODULE_NAME)) {
         log('Migrated existing SummaryCeption chat memory to Mnemos; original metadata was preserved.');
         Promise.resolve(ctx.saveMetadata()).catch(error => console.error(LOG_PREFIX, 'Failed to persist migrated chat metadata:', error));
     }
@@ -1149,11 +1140,11 @@ function isPinned(m) {
 }
 
 function hasMemoryMacro(m) {
-    return typeof m?.mes === 'string' && MEMORY_MACRO_RE.test(m.mes);
+    return hasMemoryMacroText(m?.mes);
 }
 
 function stripMemoryMacro(text) {
-    return String(text ?? '').replace(MEMORY_MACRO_RE_ALL, '');
+    return stripMemoryMacroText(text);
 }
 
 /** A message the user can see in the prompt holds {{mnemos}}: the memory goes there. */
