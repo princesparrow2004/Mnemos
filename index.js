@@ -3011,13 +3011,13 @@ async function summarizeOneBatchFromTurns(visibleTurns, maxTurns = Infinity, onB
         });
 
         store.summarizedUpTo = Math.max(store.summarizedUpTo, endIdx);
-        recordCompletedBatchRange(store, passageStart, endIdx);
         trace('  Updated store.summarizedUpTo to:', store.summarizedUpTo);
 
         await saveChatStore();
         await ghostMessagesUpTo(endIdx, passageStart);
         await maybePromoteLayer(0);
         await saveChatStore();
+        await recordCompletedBatchRange(store, passageStart, endIdx);
 
         try {
             const ctx = SillyTavern.getContext();
