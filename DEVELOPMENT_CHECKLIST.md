@@ -16,10 +16,10 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 0 — Upgrade safety (do before feature work)
 
-- [ ] Add a one-time, non-destructive migration from `extensionSettings.summaryception` to `extensionSettings.mnemos`, preserving existing Mnemos values and saving through SillyTavern settings.
-- [ ] Add a per-chat, non-destructive migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; preserve the original namespace, handle conflicts, and persist migrated metadata.
-- [ ] Preserve compatibility with the legacy `{{summaryception}}` memory marker while supporting `{{mnemos}}`.
-- [ ] Remove or safely redact full Connection Profile response logging.
+- [x] Implemented a one-time, copy-only migration from `extensionSettings.summaryception` to `extensionSettings.mnemos`; legacy settings remain intact. Automated regression coverage still pending.
+- [x] Implemented a per-chat, copy-only migration from `chatMetadata.summaryception` to `chatMetadata.mnemos`; original metadata remains intact and the copied store is persisted. Automated regression coverage still pending.
+- [x] Restored compatibility with both `{{summaryception}}` and `{{mnemos}}` memory markers. Automated regression coverage still pending.
+- [x] Removed the full Connection Profile response log to prevent chat/provider response contents from being written to the console.
 - [ ] Add automated regression tests for migration, macro compatibility, and connection logging before considering upgrade safety complete.
 
 ## Phase 1 — Baseline and identity
@@ -81,3 +81,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Mnemos is maintained at `https://github.com/princesparrow2004/Mnemos`.
 - The repository is intentionally credited as a SummaryCeption fork.
 - Development work is performed on `dev`; `main` is the release branch.
+
+## Work log — 2026-12-25
+
+- Implemented copy-only legacy settings migration; existing Mnemos settings take precedence and the original SummaryCeption settings are retained.
+- Implemented copy-only per-chat metadata migration; original SummaryCeption metadata is retained and the new Mnemos metadata is saved.
+- Restored legacy `{{summaryception}}` marker recognition alongside `{{mnemos}}`.
+- Removed full Connection Profile response logging.
+- Automated tests and live SillyTavern upgrade validation remain outstanding; do not mark upgrade safety fully verified until those pass.
