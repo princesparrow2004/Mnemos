@@ -220,5 +220,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] `updateUI()` now reads the maintained per-chat `ghostedIndices` metadata count instead of filtering every message on each refresh. Existing ghosting, unghosting, import, branch-remap, and reset paths continue to maintain that metadata.
 - [x] Added regression checks for the empty-store injection fast path and for the populated-memory interceptor path (`memoryPlacedInMessage`, `assembleSummaryBlock`, and `fillMemoryMacro` remain wired).
 - [ ] Profile the remaining delayed chat-change reconciliation and `refreshPinButtons()` work.
-- [ ] Stop computing the full-history Next Turn Summary Input preview during routine `updateUI()` calls; calculate it only when the user explicitly presses its Refresh button. Preserve the preview's calculation and display behavior on demand.
+- [x] Removed full-history Next Turn Summary Input preview generation from routine `updateUI()` calls. The existing Refresh button remains the explicit on-demand trigger; the preview calculation itself is unchanged.
 - [ ] Validate on Android/SillyTavern with a large empty-memory chat and compare against SummaryCeption before calling the lag fixed.
+
+### Follow-up — Memory dropdown still stutters (2026-12-25)
+
+- `updateUI()` was still calling `updatePassagePreview()` unconditionally. That calls `planNextBatch()`, which enumerates assistant turns across the entire open chat and builds/transforms the next passage. This work was happening during routine UI refreshes even when the user had not requested the preview.
+- Removed that automatic call. The existing “Next Turn Summary Input” Refresh button still computes the same preview on demand.
+- Added a regression test that routine `updateUI()` cannot call `updatePassagePreview()` and that the explicit Refresh button remains wired.
