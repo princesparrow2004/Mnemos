@@ -306,9 +306,8 @@ function sleep(ms) {
 
 function parseRetryAfter(error) {
     try {
-        const retryAfter = error?.response?.headers?.['retry-after']
-            || error?.retryAfter
-            || error?.data?.retry_after;
+        const retryAfter = extractRetryAfterMs(error);
+        if (retryAfter !== null) return retryAfter;
         if (!retryAfter) return null;
         const seconds = Number(retryAfter);
         if (!isNaN(seconds)) return seconds * 1000;
@@ -2152,15 +2151,17 @@ async function callSummarizer(storyTxt, contextStr, promptOverride = '') {
         }
 
         lastSummarizerFailure = lastError;
-        const status = lastError?.status || lastError?.response?.status || '';
+        const classified = classifyConnectionError(lastError);
+        const status = lastError?.status || lastError?.response?.status || classified.status || '';
         const retriesUsed = Math.max(0, attemptsMade - 1);
+        const quotaFailure = classified.status === 429 || /RESOURCE_EXHAUSTED/i.test(lastError?.message || '');
         const failedHow = retriesUsed > 0
             ? `after ${retriesUsed} ${retriesUsed === 1 ? 'retry' : 'retries'}`
             : `(not retryable${lastError?.message ? `: ${lastError.message}` : ''})`;
         console.error(LOG_PREFIX, `Summarization failed ${failedHow}:`, redactCredentials(lastError?.message || lastError, [s.openaiKey]));
         const timedOut = lastError instanceof SummarizerTimeout ? ` ${lastError.message}` : '';
         toastr.error(
-            `Summarization failed ${lastError instanceof SummarizerTimeout && retriesUsed === 0 ? '(timed out)' : failedHow}${status ? ` (${status})` : ''}. Batch skipped — will retry on next trigger.${timedOut}`,
+            `${quotaFailure ? 'Provider quota/rate limit reached' : 'Summarization failed'} ${status ? `(${status})` : failedHow}. Batch remains pending; ${quotaFailure ? 'wait for the provider quota window or reduce request volume, then retry.' : 'it will retry on a later trigger.'}${timedOut}`,
             TOAST_TITLE,
             { timeOut: TUNING.toastError }
         );
@@ -2964,6 +2965,18 @@ async function runCatchup(visibleTurns, overflow, keep = getSettings().verbatimT
                 // A timed-out Default/Ollama request may still be running; another batch would queue behind it.
                 if (lastSummarizerFailure instanceof SummarizerTimeout && !lastSummarizerFailure.retryable) {
                     trace('  Uncancellable timeout, stopping catch-up');
+                    break;
+                }
+
+                // A failed batch has not advanced source coverage. Stop immediately rather
+                // than issuing the same oldest batch again or burning quota on later batches.
+                // callSummarizer already exhausted its bounded retries for retryable errors.
+                if (lastSummarizerFailure && !isRetryableError(lastSummarizerFailure)) {
+                    toastr.error('Catch-up paused: the summarizer rejected this request. Check the connection settings; the batch remains pending.', TOAST_TITLE, { timeOut: TUNING.toastError });
+                    break;
+                }
+                if (lastSummarizerFailure) {
+                    toastr.warning('Catch-up paused after a failed batch. No messages were marked summarized; it will retry on a later trigger.', TOAST_TITLE, { timeOut: TUNING.toastLonger });
                     break;
                 }
 
