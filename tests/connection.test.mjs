@@ -344,7 +344,7 @@ test('wrapped provider errors without explicit status remain non-retryable', () 
 
 test('catch-up stops after the first failed batch and leaves source coverage unchanged', async () => {
     const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
-    assert.match(source, /Catch-up paused after a failed batch[\\s\\S]*?No messages were marked summarized/);
-    assert.match(source, /if \(lastSummarizerFailure\) \{[\\s\\S]*?break;/);
+    assert.match(source, /Catch-up paused after a failed batch[\s\S]*?No messages were marked summarized/);
+    assert.match(source, /if \(lastSummarizerFailure\) \{[\s\S]*?break;/);
     assert.match(source, /store\.summarizedUpTo = Math\.max\(store\.summarizedUpTo, endIdx\)/);
 });
