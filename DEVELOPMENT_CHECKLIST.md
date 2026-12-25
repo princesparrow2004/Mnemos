@@ -22,7 +22,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - [x] Preserved metadata-only batch discovery and strict sequential processing; future and failed/incomplete batch text is never eligible as history. Recent range anchors are remapped alongside existing chat deletion and branch repair.
 - [x] Counted all three sections and prompts against the 30,000-token ceiling. When necessary, the oldest raw-history batch is dropped first while preserving the immediate predecessor; the active batch is reduced next, and an oversized one-turn request is refused.
 - [x] Added regression tests for default/zero/multiple windows, immediate-predecessor selection, summary/raw overlap exclusion, completed-only persistence, three-section prompt labels, and the budget contract.
-- [x] GitHub Actions run #206 passed: all runtime syntax checks and 56 Node tests (0 failures).
+- [x] GitHub Actions run #233 passed: all runtime syntax checks and 57 Node tests (0 failures).
 - [ ] Validate the feature on the user's large SillyTavern chat with Gemini 3.5 Flash Lite; automated tests do not replace live provider/device validation.
 
 ## Agreed next change — correct Connection Profile settings descriptions
@@ -301,3 +301,9 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 - Follow-up hardening: recent batch ranges are remapped on message deletion and clipped on branch repair. Raw-history rendering includes pinned source messages and bypasses outgoing regex rewrites, while retaining speaker labels and internal memory-marker stripping.
 - Completed batch ranges are persisted only after the summary/coverage and ghosting metadata have been saved. If the range metadata save fails, the in-memory range list is restored so that batch cannot be reused as history.
 - Final implementation CI: GitHub Actions run #206 passed 56/56 tests and all three runtime syntax checks.
+
+
+- Further prompt hardening: legacy and custom user prompts receive the same explicit three-section boundary instructions; those instructions are included in the 30,000-token estimate.
+- When a promoted summary overlaps recent raw history, Mnemos recursively uses its archived child summaries and retains only non-overlapping older children. This preserves older context without presenting the recent batch twice.
+- Recent history is included as source text without outgoing regex rewrites and includes pinned messages as continuity context. Chat-index reconciliation keeps only complete contiguous ranges; deleted, inserted-through, or branch-truncated batch ranges are discarded rather than widened over messages that were not part of the completed batch.
+- Final CI on dev commit 7c1f6bfb9ba34fa5815bd58c59b3c44eb39b6042: GitHub Actions run #233 passed all three runtime syntax checks and 57/57 Node tests.
