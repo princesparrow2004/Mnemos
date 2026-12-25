@@ -142,3 +142,8 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 - [x] Confirmed Connection Profile provider failures can be wrapped in \`Error.cause\`; classifying only the outer error message incorrectly marked nested Google \`429\` / \`Quota exceeded\` / \`RESOURCE_EXHAUSTED\` as non-retryable.
 - [x] Updated classification and Retry-After extraction to inspect a bounded, cycle-safe cause chain; Google \`Please retry in N.Ns\` is parsed as milliseconds and passed to the existing retry scheduler.
 - [ ] Validate actual SillyTavern 1.20.1 + Gemini 3.5 Flash Lite retry behavior on-device.
+
+
+## High priority — avoid losing narrative nuance between adjacent summary batches
+
+- [ ] **A summary of the immediately preceding batch can be too compressed to preserve dialogue nuance for the next batch.** Implemented on dev: a configurable Recent Raw History Window (default one completed batch; zero disables) supplies read-only source messages from the latest successfully completed batch. Each batch range is persisted only after its summary succeeds, and the next batch cannot use it until persistence completes. The corresponding overlapping saved summary is excluded from long-term context so Gemini does not receive both representations of the same events. All three sections count toward the existing request token ceiling; older raw batches are dropped first if necessary. Regression tests and CI verification pending; live Gemini 3.5 Flash Lite validation remains required.
