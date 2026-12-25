@@ -90,11 +90,6 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 
 ### Static checks performed
 
-- [x] Fetched and reviewed the current checklist, possible-issues backlog, repository instructions, manifest, runtime JS, settings HTML, CSS, and license from `dev`.
-- [x] Checked HTML IDs for duplicates: none found in `settings.html`.
-- [x] Compared simple `#id` selectors in `index.js` against static settings HTML. Unmatched IDs include likely host/dynamic-dialog controls and require runtime verification.
-- [x] Confirmed the manifest interceptor is assigned to `globalThis.mnemosGenerateInterceptor`.
-- [x] Searched audited runtime files for external URLs: none found.
 - [ ] Run JavaScript syntax checks and automated tests in a real checkout.
 - [ ] Install Mnemos in a supported SillyTavern build and test fresh install, upgrade, reload, and uninstall/reinstall.
 - [ ] Test with both original SummaryCeption and Mnemos present, if coexistence is intended.
