@@ -93,3 +93,90 @@ test('connection runtime uses hardened URL builder and does not surface provider
     assert.doesNotMatch(source, /request failed \(\$\{response\.status\}\): \$\{errorText\}/);
     assert.doesNotMatch(source, /Original error: \$\{msg\}/);
 });
+
+import {
+    assembleSummaryBlock,
+    createAsyncWorkGuard,
+    replaceMemoryMacros,
+    resolveInjectionPlacement,
+} from '../runtime-helpers.mjs';
+
+test('summary assembly is deterministic and appending preserves the prior serialized prefix', () => {
+    const template = '<memory>\\n{{summary}}\\n</memory>';
+    const first = assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }], template);
+    const appended = assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }, { text: 'New event' }], template);
+    assert.equal(assembleSummaryBlock([{ text: 'Earlier event' }, { text: 'Second event' }], template), first);
+    assert.ok(appended.startsWith(first.slice(0, first.indexOf('\\n</memory>'))));
+    assert.ok(appended.includes('  3. New event'));
+    assert.equal(assembleSummaryBlock([], template), '');
+});
+
+test('summary merge changes only the replaced summary segment while retaining earlier prefix', () => {
+    const template = 'HEADER\\n{{summary}}\\nFOOTER';
+    const before = assembleSummaryBlock(['A', 'B', 'C'], template);
+    const after = assembleSummaryBlock(['A', 'B+C merged'], template);
+    assert.ok(after.startsWith('HEADER\\n  1. A\\n'));
+    assert.ok(before.startsWith('HEADER\\n  1. A\\n'));
+    assert.ok(after.endsWith('\\nFOOTER'));
+    assert.ok(after.includes('2. B+C merged'));
+});
+
+test('injection placement resolves role, scan and depth without moving chat-top injection', () => {
+    const positions = { after_main: 0, in_chat: 1, chat_top: 1, before_main: 2 };
+    const roles = { system: 0, user: 1, assistant: 2 };
+    const defaults = { injectionPosition: 'chat_top', injectionDepth: 12, injectionRole: 'user' };
+    assert.deepEqual(resolveInjectionPlacement(
+        { injectionPosition: 'chat_top', injectionDepth: 4, injectionRole: 'system', injectionScan: true },
+        positions, roles, defaults, { topDepth: 10000, maxDepth: 100 }
+    ), { position: 1, depth: 10000, role: 0, scan: true });
+    assert.deepEqual(resolveInjectionPlacement(
+        { injectionPosition: 'in_chat', injectionDepth: 999, injectionRole: 'assistant' },
+        positions, roles, defaults, { topDepth: 10000, maxDepth: 100 }
+    ), { position: 1, depth: 100, role: 2, scan: false });
+});
+
+test('macro insertion fills only the first marker and removes duplicates and legacy aliases', () => {
+    const original = [
+        { mes: 'Before {{mnemos}} after', name: 'User' },
+        { mes: '{{summaryception}}', name: 'Assistant' },
+        { mes: 'Keep this message', name: 'User' },
+    ];
+    const output = replaceMemoryMacros(original, 'MEMORY BLOCK');
+    assert.deepEqual(output, [
+        { mes: 'Before MEMORY BLOCK after', name: 'User' },
+        { mes: 'Keep this message', name: 'User' },
+    ]);
+    assert.equal(original.length, 3, 'input prompt array is not mutated');
+    assert.equal(replaceMemoryMacros([{ mes: '{{mnemos}}' }], '').length, 0);
+});
+
+test('async work guard invalidates callbacks on chat switch, disable and re-enable', () => {
+    let chatId = 'chat-A';
+    let enabled = true;
+    const guard = createAsyncWorkGuard({ getChatId: () => chatId, isEnabled: () => enabled });
+    const first = guard.capture();
+    assert.equal(guard.isCurrent(first), true);
+    chatId = 'chat-B';
+    assert.equal(guard.isCurrent(first), false);
+    const second = guard.capture();
+    enabled = false;
+    assert.equal(guard.isCurrent(second), false);
+    enabled = true;
+    guard.invalidate();
+    assert.equal(guard.isCurrent(second), false);
+    const third = guard.capture();
+    assert.equal(guard.isCurrent(third), true);
+});
+
+test('runtime wires prompt helpers and guards delayed callbacks with rejection handling', async () => {
+    const source = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+    assert.match(source, /formatSummaryBlock\(orderedActiveSnippets\(store\), s\.injectionTemplate\)/);
+    assert.match(source, /resolveInjectionPlacement\(s, INJECTION_POSITIONS/);
+    assert.match(source, /replaceMemoryMacros\(promptChat, block\)/);
+    assert.match(source, /createAsyncWorkGuard\(/);
+    assert.match(source, /resummarizeStaleSnippets\(token\)/);
+    assert.match(source, /Scheduled summarization failed:/);
+    assert.match(source, /Delayed deletion repair failed:/);
+    assert.match(source, /pacingStatus\(\)\.then\(t => \{/);
+    assert.match(source, /if \(!asyncWorkGuard\.isCurrent\(token\)\) return;/);
+});
