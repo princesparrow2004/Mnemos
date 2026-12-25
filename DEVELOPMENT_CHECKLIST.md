@@ -216,8 +216,8 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 ## Investigation — large-chat load lag with no Mnemos memories (2026-12-25)
 
 - [ ] Reproduce and profile chat-open lifecycle with a multi-thousand-message chat whose Mnemos store is empty; compare with original SummaryCeption under the same chat.
-- [ ] Remove unconditional O(n) chat scans from routine UI refresh when the chat has no Mnemos snippets/ghosts/macros. In particular inspect `updateUI()` ghost-count filtering and `updateInjection()` → `memoryPlacedInMessage()` → `memoryMacroInChat()`.
-- [ ] Audit delayed `onChatChanged()` work (`onChatMutated`, branch repair, edit/fingerprint checks, pin-button refresh) for unnecessary whole-chat passes when the store is empty and no snapshot repair is needed.
-- [ ] Add regression tests proving an empty Mnemos store takes a constant/near-constant fast path and does not traverse thousands of messages during chat-open UI/injection refresh.
-- [ ] Preserve all existing memory, ghosting, pin, macro, and branch-repair behavior for chats that actually contain Mnemos data.
+- [x] `updateInjection()` now assembles the summary block first and exits before `memoryPlacedInMessage()` / `memoryMacroInChat()` when there are no saved snippets. If a prior injection exists, it is explicitly cleared. Populated stores still use the original macro / after-pinned placement path.
+- [x] `updateUI()` now reads the maintained per-chat `ghostedIndices` metadata count instead of filtering every message on each refresh. Existing ghosting, unghosting, import, branch-remap, and reset paths continue to maintain that metadata.
+- [x] Added regression checks for the empty-store injection fast path and for the populated-memory interceptor path (`memoryPlacedInMessage`, `assembleSummaryBlock`, and `fillMemoryMacro` remain wired).
+- [ ] Profile the remaining delayed chat-change reconciliation and `updatePassagePreview()` / `planNextBatch()` full-history work; these remain possible contributors and have not been optimized yet.
 - [ ] Validate on Android/SillyTavern with a large empty-memory chat and compare against SummaryCeption before calling the lag fixed.
