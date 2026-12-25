@@ -72,12 +72,12 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed next investigation — Force Summarize backlog count and batch sizing
 
-- [ ] Trace the exact count path from the live SillyTavern chat array through `getAssistantTurns()`, `isLiveTurn()`, `forceKeepTarget()`, the Force Summarize `overflow`, and `runCatchup()`'s displayed `totalBatches`.
-- [ ] Explain why the device showed `Processing: 0 / 1 batches` despite approximately 2,140 unhidden chat messages and a configured 10-turn batch size; distinguish raw chat messages from assistant turns and identify any filtering or stored-setting mismatch.
-- [ ] Verify that each actual provider request contains no more than the configured number of eligible assistant turns, while preserving the full user/assistant message range for those turns.
-- [ ] Ensure progress reports the real planned work and cannot claim one batch when a large backlog remains; do not infer completion from the initial count alone.
+- [x] Trace the exact count path from the live SillyTavern chat array through `getAssistantTurns()`, `isLiveTurn()`, `forceKeepTarget()`, the Force Summarize `overflow`, and `runCatchup()`'s displayed `totalBatches`.
+- [x] Explain the count semantics: 2,140 raw chat messages are not 2,140 assistant turns; in a normal alternating chat they represent about 1,070 assistant turns. The old denominator used visible assistant turns minus the keep window, without reconciling the saved `summarizedUpTo` pointer. The device's exact cause still requires its chat metadata; the new Force Summarize message reports raw messages, eligible assistant turns, and planned batches.
+- [x] Verify in source that `summarizeOneBatchFromTurns()` selects at most `turnsPerSummary` eligible assistant turns and builds the passage only through the final selected assistant-message index. Added regression coverage for the planned batch sizes; live provider payload verification remains pending.
+- [x] Calculate progress from the same pointer-aware eligible-turn plan used by the worker; recompute the plan on every loop iteration, count empty/covered skips, and log planned batch sizes.
 - [ ] Add regression tests for a 2,140-message alternating user/assistant chat, hidden/system/ghosted messages, a 10-turn batch size, correct ~106-batch estimate where the live eligible-turn count warrants it, and per-request batch boundaries.
-- [ ] Inspect token size per batch as well as turn count; consider a configurable token ceiling so unusually long turns cannot exceed provider TPM limits even when turn-count batching is correct.
+- [ ] Inspect token size per batch as well as turn count; implement and test a token ceiling so unusually long turns cannot exceed provider TPM limits even when turn-count batching is correct.
 
 ## Agreed next change — provider quota errors and catch-up failure handling
 
@@ -184,3 +184,11 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 - Added explicit parsing for wrapped HTTP status markers and `RESOURCE_EXHAUSTED`; arbitrary mentions of status numbers remain non-retryable. Extracted retry delays from structured headers/fields and explicit Google `Please retry in ...s` messages, then preserved the delay across the Connection Profile error wrapper.
 - Connection Profile quota failures now have a distinct, safe user-facing message. Catch-up stops after the first failed batch rather than issuing later batches; failed source ranges remain unsummarized. Added regression tests for wrapped Gemini 429 errors, retry-delay extraction, false-positive rejection, and catch-up stop behavior. CI verification pending.
+
+
+### Investigation progress — Force Summarize batch count
+
+- Source confirms the batch worker caps each provider passage at `turnsPerSummary` eligible assistant messages. For a synthetic 2,140-message alternating chat, 1,070 assistant turns minus 15 kept turns produces 1,055 turns / 106 batches at 10 per batch.
+- The old progress denominator did not reconcile `summarizedUpTo` with eligible turns. The new planner and worker share the same pointer-aware count, and progress logs the eligible count, overflow, batch size, and planned batch sizes.
+- Added a safety guard: if `summarizedUpTo` claims coverage but there are no saved summary snippets, Force Summarize stops without hiding or changing messages and explains the inconsistent metadata. Exact device cause remains unconfirmed until its chat metadata is inspected.
+- Token-ceiling investigation and live provider-payload verification remain open.
