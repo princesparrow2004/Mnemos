@@ -40,7 +40,7 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Phase 3 — Core behavior and data safety
 
-- [ ] Diagnose and repair automatic summarization when prompt measurements are unavailable or stale; preserve the existing Pause Summarization control and add regression coverage for automatic trigger and pause/resume behavior.
+- [x] Repaired automatic Cache Maximizer triggering when prompt measurements are unavailable, stale, or belong to another chat. It now uses a conservative current-chat token estimate with reserved headroom; the existing Pause Summarization control remains the single pause toggle, and unpausing immediately schedules a fresh check. Regression tests cover fallback thresholds, pause gating, resume scheduling, and event wiring (24 tests passed in GitHub Actions run #52). Live SillyTavern/provider behavior still needs device validation.
 
 - [x] Added chat-ID/generation-token guards to delayed summarization, stale-snippet regeneration, chat-change repair, prompt-measure bookkeeping, deletion repair, and pacing UI refresh; chat switches and disabling Mnemos invalidate pending work and abort active summarization; delayed async failures are caught and logged.
 - [x] Added Node regression tests for stale callback invalidation across chat switches/disable/re-enable and runtime guard wiring/rejection handling.
@@ -135,4 +135,5 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Work log — automatic summarization reliability
 
-- Investigating why the default Cache Maximizer trigger can silently do nothing when no current prompt measurement is available. Add a conservative chat-token fallback and regression coverage if confirmed; do not add a redundant second pause toggle because Pause Summarization already exists.
+- Confirmed the default Cache Maximizer could silently do nothing whenever the prompt measurement was absent, stale, or from another chat: `predictContext()` returned `null`, leaving the trigger decision false. Added a conservative current-chat token estimate with 20% headroom for non-chat prompt content and the existing 1% slack; retained the existing Pause Summarization control rather than adding a duplicate toggle. Unpausing now schedules a fresh check against pending turns.
+- Added regression tests for estimated overflow/below-threshold decisions, automatic-work pause gating, resume scheduling, and MESSAGE_RECEIVED wiring. GitHub Actions run #52 passed on 2026-12-25 (24 tests; runtime syntax checks passed). Live SillyTavern functionality remains unverified until exercised in an installed client.
