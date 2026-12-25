@@ -339,9 +339,9 @@ This is the project roadmap and the source of truth for planned work. Keep it cu
 
 ## Agreed change — replace Gemini No-Think with Gemini BLOCK_NONE
 
-- [ ] Remove the Gemini No-Think / `thinkingBudget: 0` mode and quick-apply control; retain the independent Reasoning: None option.
-- [ ] Add a separate Gemini safety mode with a one-click `Gemini BLOCK_NONE` action that sends `BLOCK_NONE` for every configurable Gemini safety category supported by the API.
-- [ ] Keep safety mode independent of reasoning mode and preserve existing user settings; legacy `gemini-no-think` values must no longer emit `thinkingBudget`.
-- [ ] Update all settings copy and add regression tests for the complete safety payload, independent reasoning configuration, and absence of the old thinkingBudget behavior.
-- [ ] Run the complete Node test suite and CI on `dev`; merge to `main` only after CI passes.
+- [x] Removed the Gemini No-Think / `thinkingBudget: 0` mode and quick-apply control; retained the independent Reasoning: None option.
+- [x] Added a separate Gemini safety mode with a one-click `Gemini BLOCK_NONE` action that sends `BLOCK_NONE` for all four configurable Gemini safety categories.
+- [x] Kept safety mode independent of reasoning mode and preserved existing user settings; legacy `gemini-no-think` values now fall back to Auto and never emit `thinkingBudget`.
+- [x] Updated settings copy and added regression tests for the complete safety payload, independent reasoning configuration, and absence of the old thinkingBudget behavior.
+- [x] GitHub Actions PR run #274 passed all three runtime syntax checks and 58/58 Node tests. PR #17 is ready for final CI confirmation after this checklist update; merge to `main` remains pending.
 
