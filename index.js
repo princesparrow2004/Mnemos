@@ -49,8 +49,8 @@ const ST_CHAT_COMPLETION_API = 'openai';  // SillyTavern's main_api value for Ch
 // macros are left as typed, so the message keeps it and each prompt gets the
 // current memory (a registered macro would be baked in when the message is sent).
 const MEMORY_MACRO = '{{mnemos}}';
-const MEMORY_MACRO_RE = /\{\{\s*mnemos\s*\}\}/i;
-const MEMORY_MACRO_RE_ALL = /\{\{\s*mnemos\s*\}\}/gi;
+const MEMORY_MACRO_RE = /\\{\\{\\s*(?:mnemos|summaryception)\\s*\\}\\}/i;
+const MEMORY_MACRO_RE_ALL = /\\{\\{\\s*(?:mnemos|summaryception)\\s*\\}\\}/gi;
 
 /** Summarize When modes (#25). */
 const TRIGGER = Object.freeze({
