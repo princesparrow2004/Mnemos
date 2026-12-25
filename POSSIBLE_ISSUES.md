@@ -106,3 +106,11 @@ Scope: current `dev` snapshot of `manifest.json`, `index.js` (4,851 lines), `con
 ## High priority — Memory drawer freezes on open
 
 - [ ] **Opening the nested Memory drawer freezes the SillyTavern UI.** User reports on 2026-12-25 that it gets stuck every time the Mnemos Memory dropdown is opened. Source review found updateUI() eagerly calls updateSnippetBrowser() even when the nested drawer is closed; that function serializes every active snippet and recursively renders archived source trees through renderSourceTree(). This causes repeated hidden DOM generation during routine UI updates and potentially large synchronous DOM insertion on opening. Implemented on dev: updateUI() skips Snippet Browser generation while Memory is closed, marks it dirty, and refreshes it when the user opens the drawer. Archived lineage descendants render one level at a time when expanded. Regression tests added; live Android/SillyTavern validation with the user's large archive remains pending. UI-only change; stored memory data is untouched.
+
+
+## High priority — large-chat load lag even with no memories
+
+- [ ] User reports that Mnemos lags when opening a chat containing thousands of messages even when the chat has no saved Mnemos memories; the lag does not occur when no chat is open. Original SummaryCeption reportedly did not show this lag. This points to chat-open / chat-change work rather than only the Memory drawer renderer.
+- [ ] Initial source suspects on dev: `updateUI()` unconditionally filters the entire chat to count `sc_ghosted` messages; `updateInjection()` calls `memoryPlacedInMessage()`, which calls `memoryMacroInChat()` and scans the full chat with `.some()`; delayed `onChatChanged()` also invokes mutation/branch/edit reconciliation and pin-button refresh. These are candidates, not yet proven as the sole cause.
+- [ ] Profile and implement an empty-store fast path without bypassing required reconciliation for chats with real Mnemos snippets, ghost markers, pins, or memory macros. Do not change or delete chat data.
+- [ ] Regression coverage and real Android/SillyTavern validation required. The earlier dropdown-only optimization is insufficient to close this issue.
